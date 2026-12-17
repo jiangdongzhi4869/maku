@@ -3,6 +3,7 @@ package io.github.jiangdongzhi4869.maku
 import android.content.Context
 import android.view.Surface
 import dev.jdtech.mpv.MPVLib
+import dev.jdtech.mpv.getPropertyNode
 
 /**
  * Thin wrapper around libmpv's [MPVLib] for the Flutter side.
@@ -54,12 +55,18 @@ class MpvEngine(private val context: Context) {
             override fun eventProperty(property: String, value: Long) {
                 onProperty?.invoke(property, value)
             }
+
+            override fun eventProperty(property: String) {
+                onProperty?.invoke(property, null)
+            }
         })
         lib.observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
         lib.observeProperty("duration", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
         lib.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
         lib.observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
+        lib.observeProperty("speed", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
         lib.observeProperty("media-title", MPVLib.MpvFormat.MPV_FORMAT_STRING)
+        lib.observeProperty("track-list", MPVLib.MpvFormat.MPV_FORMAT_NONE)
 
         mpv = lib
         surface?.let { lib.attachSurface(it) }
@@ -103,6 +110,29 @@ class MpvEngine(private val context: Context) {
 
     fun command(args: List<String>) {
         mpv?.command(args.toTypedArray())
+    }
+
+    fun setProperty(name: String, value: String) {
+        mpv?.setPropertyString(name, value)
+    }
+
+    /** Current track list (audio / video / sub) as plain maps for Flutter. */
+    fun getTracks(): List<Map<String, Any?>> {
+        val lib = mpv ?: return emptyList()
+        val list = lib.getPropertyNode("track-list").list ?: return emptyList()
+        return list.map { t ->
+            mapOf(
+                "id" to (t["id"]?.long ?: -1L),
+                "type" to (t["type"]?.string ?: ""),
+                "title" to t["title"]?.string,
+                "lang" to t["lang"]?.string,
+                "codec" to t["codec"]?.string,
+                "selected" to (t["selected"]?.boolean ?: false),
+                "external" to (t["external"]?.boolean ?: false),
+                "default" to (t["default"]?.boolean ?: false),
+                "forced" to (t["forced"]?.boolean ?: false),
+            )
+        }
     }
 
     fun release() {

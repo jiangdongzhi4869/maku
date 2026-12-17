@@ -28,6 +28,51 @@ class VideoItem {
       );
 }
 
+/// An mpv track (audio / video / sub) from the `track-list` property.
+class Track {
+  const Track({
+    required this.id,
+    required this.type,
+    this.title,
+    this.lang,
+    this.codec,
+    required this.selected,
+    required this.external,
+    required this.defaultTrack,
+    required this.forced,
+  });
+
+  final int id;
+  final String type;
+  final String? title;
+  final String? lang;
+  final String? codec;
+  final bool selected;
+  final bool external;
+  final bool defaultTrack;
+  final bool forced;
+
+  factory Track.fromMap(Map<Object?, Object?> m) => Track(
+        id: (m['id'] as num?)?.toInt() ?? -1,
+        type: (m['type'] as String?) ?? '',
+        title: m['title'] as String?,
+        lang: m['lang'] as String?,
+        codec: m['codec'] as String?,
+        selected: (m['selected'] as bool?) ?? false,
+        external: (m['external'] as bool?) ?? false,
+        defaultTrack: (m['default'] as bool?) ?? false,
+        forced: (m['forced'] as bool?) ?? false,
+      );
+
+  String get label {
+    final parts = <String>[];
+    if (title != null && title!.isNotEmpty) parts.add(title!);
+    if (lang != null && lang!.isNotEmpty) parts.add(lang!);
+    if (codec != null && codec!.isNotEmpty) parts.add(codec!);
+    return parts.isEmpty ? 'Track $id' : parts.join(' · ');
+  }
+}
+
 /// Bridge to the Android libmpv engine (`maku/mpv` method channel).
 class MakuMpv {
   MakuMpv._();
@@ -49,6 +94,12 @@ class MakuMpv {
   Future<void> command(List<String> args) =>
       channel.invokeMethod<void>('command', {'args': args});
 
+  Future<void> setProperty(String name, String value) =>
+      channel.invokeMethod<void>('setProperty', {'name': name, 'value': value});
+
+  Future<void> setKeepScreenOn(bool on) =>
+      channel.invokeMethod<void>('setKeepScreenOn', {'on': on});
+
   Future<void> release() => channel.invokeMethod<void>('release');
 
   Future<List<VideoItem>> listVideos() async {
@@ -56,6 +107,14 @@ class MakuMpv {
     return (raw ?? const <Object?>[])
         .whereType<Map<Object?, Object?>>()
         .map(VideoItem.fromMap)
+        .toList(growable: false);
+  }
+
+  Future<List<Track>> getTracks() async {
+    final raw = await channel.invokeMethod<List<Object?>>('getTracks');
+    return (raw ?? const <Object?>[])
+        .whereType<Map<Object?, Object?>>()
+        .map(Track.fromMap)
         .toList(growable: false);
   }
 }

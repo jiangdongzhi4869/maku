@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -59,6 +60,27 @@ class MainActivity : FlutterActivity() {
                 }
                 "command" -> {
                     engine.command(call.argument<List<String>>("args")!!)
+                    result.success(null)
+                }
+                "setProperty" -> {
+                    engine.setProperty(
+                        call.argument<String>("name")!!,
+                        call.argument<String>("value")!!,
+                    )
+                    result.success(null)
+                }
+                "getTracks" -> {
+                    result.success(engine.getTracks())
+                }
+                "setKeepScreenOn" -> {
+                    val on = call.argument<Boolean>("on") ?: false
+                    runOnUiThread {
+                        if (on) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                    }
                     result.success(null)
                 }
                 "release" -> {
