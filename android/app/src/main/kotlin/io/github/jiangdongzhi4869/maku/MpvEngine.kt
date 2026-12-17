@@ -5,6 +5,7 @@ import android.util.Log
 import android.view.Surface
 import dev.jdtech.mpv.MPVLib
 import dev.jdtech.mpv.getPropertyNode
+import java.io.File
 
 /**
  * Thin wrapper around libmpv's [MPVLib] for the Flutter side.
@@ -31,6 +32,10 @@ class MpvEngine(private val context: Context) {
         lib.setOptionString("force-window", "yes")
         lib.setOptionString("osc", "no")
         lib.setOptionString("terminal", "no")
+        // Bundled MiSans fonts (MiSans Font Intellectual Property License Agreement, Xiaomi).
+        runCatching {
+            lib.setOptionString("sub-fonts-dir", prepareSubtitleFonts().absolutePath)
+        }
         lib.init()
         lib.addObserver(object : MPVLib.EventObserver {
             override fun event(eventId: Int) {
@@ -73,6 +78,29 @@ class MpvEngine(private val context: Context) {
         mpv = lib
         surface?.let { lib.attachSurface(it) }
         if (surface != null) pendingPath?.let { startLoad(it) }
+    }
+
+    /**
+     * Copies the bundled MiSans font files (and their license) from Flutter
+     * assets into app-private storage so mpv can load them via sub-fonts-dir.
+     */
+    private fun prepareSubtitleFonts(): File {
+        val dir = File(context.filesDir, "fonts").apply { mkdirs() }
+        for (name in listOf("MiSans-Regular.ttf", "MiSans-Bold.ttf")) {
+            val out = File(dir, name)
+            if (out.exists() && out.length() > 0) continue
+            context.assets.open("flutter_assets/assets/fonts/$name").use { input ->
+                out.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        val license = File(context.filesDir, "licenses/MiSans_LICENSE.pdf")
+        if (!license.exists() || license.length() == 0L) {
+            license.parentFile?.mkdirs()
+            context.assets.open("flutter_assets/assets/licenses/MiSans_LICENSE.pdf").use { input ->
+                license.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        return dir
     }
 
     fun attachSurface(s: Surface) {

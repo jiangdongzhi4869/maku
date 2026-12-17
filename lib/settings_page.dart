@@ -22,9 +22,9 @@ const Map<String, int> _kOutlineColors = {
 };
 
 const Map<String, String> _kFonts = {
-  'Roboto': '默认（Roboto）',
-  'Noto Sans CJK SC': '思源黑体',
-  'Noto Serif CJK SC': '思源宋体',
+  'MiSans': '默认（MiSans）',
+  'Noto Sans CJK SC': '黑体',
+  'Noto Serif CJK SC': '宋体',
   'monospace': '等宽',
 };
 
@@ -119,7 +119,7 @@ class _SettingsPageState extends State<SettingsPage> {
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(hintText: '例如 Noto Sans CJK SC'),
+          decoration: const InputDecoration(hintText: '输入手机里已安装的字体名'),
           onSubmitted: (v) => Navigator.of(ctx).pop(v),
         ),
         actions: [
@@ -379,6 +379,40 @@ class _SettingsPageState extends State<SettingsPage> {
           const ListTile(
             title: Text('Maku'),
             subtitle: Text('基于 Flutter + libmpv（mpv / FFmpeg / libplacebo）'),
+          ),
+          ListTile(
+            title: const Text('字幕字体：MiSans'),
+            subtitle: const Text('内置 MiSans 字体由小米科技有限责任公司（Xiaomi）提供，依据《MiSans 字体知识产权许可协议》免费使用'),
+            onTap: _showMiSansLicense,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showMiSansLicense() {
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('MiSans 字体知识产权许可协议'),
+        content: const SingleChildScrollView(
+          child: Text(
+            '本应用内置 MiSans 字体（MiSans-Regular、MiSans-Bold）作为默认字幕字体。\n\n'
+            'MiSans 字体由小米科技有限责任公司（Xiaomi）提供，版权归小米科技有限责任公司所有。\n'
+            'Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.\n\n'
+            '根据《MiSans 字体知识产权许可协议》，小米授予您不可转让的、非独占的、免版税的、可撤销的、全球性的版权许可，可免费使用（含商业用途），但须遵守以下条件：\n'
+            '1. 应在软件中特别注明使用了 MiSans 字体（见本页“关于”）；\n'
+            '2. 不得对 MiSans 字体或其任何单独组件进行改编或二次开发；\n'
+            '3. 不得单独将 MiSans 字体或其组件对外租赁、再许可、出借、分发或售卖；\n'
+            '4. 应在字体的任何副本中保留版权声明和本协议。\n\n'
+            '协议全文随应用附带（assets/licenses/MiSans_LICENSE.pdf），也可在官方页面查看：\n'
+            'https://hyperos.mi.com/font/download',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('关闭'),
           ),
         ],
       ),

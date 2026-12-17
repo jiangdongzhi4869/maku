@@ -41,7 +41,7 @@ class HistorySettings {
 
 /// Subtitle look (mirrors mpv's sub-* options).
 class SubtitleSettings {
-  String font = 'Roboto';
+  String font = 'MiSans';
   int fontSize = 55;
   int textColor = 0xFFFFFFFF;
   int outlineColor = 0xFF000000;
