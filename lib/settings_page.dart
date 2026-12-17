@@ -22,7 +22,8 @@ const Map<String, int> _kOutlineColors = {
   '棕色': 0xFF6B3A1E,
 };
 
-const String _kRepoUrl = 'https://github.com/jiangdongzhi4869/maku';
+const String _kLicensePdfUrl =
+    'https://github.com/jiangdongzhi4869/maku/blob/main/assets/licenses/MiSans_LICENSE.pdf';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -345,11 +346,6 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: const Text('内置 MiSans 字体由小米科技有限责任公司（Xiaomi）提供，依据《MiSans 字体知识产权许可协议》免费使用'),
             onTap: _showMiSansLicense,
           ),
-          ListTile(
-            title: const Text('项目仓库'),
-            subtitle: const Text(_kRepoUrl),
-            onTap: () => _openUrl(_kRepoUrl),
-          ),
         ],
       ),
     );
@@ -370,11 +366,17 @@ class _SettingsPageState extends State<SettingsPage> {
             '2. 不得对 MiSans 字体或其任何单独组件进行改编或二次开发；\n'
             '3. 不得单独将 MiSans 字体或其组件对外租赁、再许可、出借、分发或售卖；\n'
             '4. 应在字体的任何副本中保留版权声明和本协议。\n\n'
-            '协议全文（PDF）保存在项目仓库 assets/licenses/MiSans_LICENSE.pdf：\n$_kRepoUrl\n'
-            '官方页面：\nhttps://hyperos.mi.com/font/download',
+            '协议全文（PDF）：\n$_kLicensePdfUrl',
           ),
         ),
         actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _openUrl(_kLicensePdfUrl);
+            },
+            child: const Text('查看协议全文（PDF）'),
+          ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('关闭'),
