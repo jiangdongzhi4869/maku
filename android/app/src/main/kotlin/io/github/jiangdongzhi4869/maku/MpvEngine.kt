@@ -1,0 +1,122 @@
+package io.github.jiangdongzhi4869.maku
+
+import android.content.Context
+import android.view.Surface
+import dev.jdtech.mpv.MPVLib
+
+/**
+ * Thin wrapper around libmpv's [MPVLib] for the Flutter side.
+ *
+ * Callbacks are delivered on mpv's event thread; the caller (MainActivity)
+ * is responsible for hopping to the main thread before talking to Flutter.
+ */
+class MpvEngine(private val context: Context) {
+    private var mpv: MPVLib? = null
+    private var surface: Surface? = null
+    private var pendingPath: String? = null
+
+    var onProperty: ((String, Any?) -> Unit)? = null
+    var onFileLoaded: (() -> Unit)? = null
+    var onEndFile: ((Int, Int) -> Unit)? = null
+
+    fun ensureInit() {
+        if (mpv != null) return
+        val lib = MPVLib.create(context) ?: throw IllegalStateException("MPVLib.create() returned null")
+        lib.setOptionString("vo", "gpu")
+        lib.setOptionString("gpu-context", "android")
+        lib.setOptionString("hwdec", "mediacodec")
+        lib.setOptionString("keep-open", "yes")
+        lib.setOptionString("force-window", "yes")
+        lib.setOptionString("osc", "no")
+        lib.setOptionString("terminal", "no")
+        lib.init()
+        lib.addObserver(object : MPVLib.EventObserver {
+            override fun event(eventId: Int) {
+                if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) onFileLoaded?.invoke()
+            }
+
+            override fun eventEndFile(reason: Int, error: Int) {
+                onEndFile?.invoke(reason, error)
+            }
+
+            override fun eventProperty(property: String, value: Double) {
+                onProperty?.invoke(property, value)
+            }
+
+            override fun eventProperty(property: String, value: Boolean) {
+                onProperty?.invoke(property, value)
+            }
+
+            override fun eventProperty(property: String, value: String) {
+                onProperty?.invoke(property, value)
+            }
+
+            override fun eventProperty(property: String, value: Long) {
+                onProperty?.invoke(property, value)
+            }
+        })
+        lib.observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
+        lib.observeProperty("duration", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
+        lib.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
+        lib.observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
+        lib.observeProperty("media-title", MPVLib.MpvFormat.MPV_FORMAT_STRING)
+
+        mpv = lib
+        surface?.let { lib.attachSurface(it) }
+        if (surface != null) pendingPath?.let { startLoad(it) }
+    }
+
+    fun attachSurface(s: Surface) {
+        surface = s
+        val lib = mpv ?: return
+        lib.attachSurface(s)
+        pendingPath?.let { startLoad(it) }
+    }
+
+    fun detachSurface() {
+        val lib = mpv ?: return
+        try {
+            lib.detachSurface()
+        } catch (_: Exception) {
+        }
+        surface = null
+    }
+
+    fun load(path: String) {
+        pendingPath = path
+        if (surface != null) startLoad(path)
+    }
+
+    private fun startLoad(path: String) {
+        val lib = mpv ?: return
+        lib.command(arrayOf("loadfile", path))
+        lib.setPropertyBoolean("pause", false)
+    }
+
+    fun setPause(pause: Boolean) {
+        mpv?.setPropertyBoolean("pause", pause)
+    }
+
+    fun seek(positionSec: Double) {
+        mpv?.command(arrayOf("seek", positionSec.toString(), "absolute"))
+    }
+
+    fun command(args: List<String>) {
+        mpv?.command(args.toTypedArray())
+    }
+
+    fun release() {
+        val lib = mpv ?: return
+        mpv = null
+        try {
+            lib.detachSurface()
+        } catch (_: Exception) {
+        }
+        try {
+            lib.destroy()
+        } catch (_: Exception) {
+        }
+        surface = null
+        pendingPath = null
+    }
+}
