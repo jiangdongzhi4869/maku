@@ -370,7 +370,7 @@ class _SettingsPageState extends State<SettingsPage> {
             '2. 不得对 MiSans 字体或其任何单独组件进行改编或二次开发；\n'
             '3. 不得单独将 MiSans 字体或其组件对外租赁、再许可、出借、分发或售卖；\n'
             '4. 应在字体的任何副本中保留版权声明和本协议。\n\n'
-            '协议全文见项目仓库 README：\n$_kRepoUrl\n'
+            '协议全文（PDF）保存在项目仓库 assets/licenses/MiSans_LICENSE.pdf：\n$_kRepoUrl\n'
             '官方页面：\nhttps://hyperos.mi.com/font/download',
           ),
         ),
