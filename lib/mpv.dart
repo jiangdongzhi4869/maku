@@ -127,6 +127,10 @@ class MakuMpv {
   Future<bool> enterPip({int width = 16, int height = 9}) async =>
       (await channel.invokeMethod<bool>('enterPip', {'width': width, 'height': height})) ?? false;
 
+  /// Saves the current frame (with subtitles) as PNG into Pictures/Maku.
+  /// Returns the saved location, or null if it failed.
+  Future<String?> takeScreenshot() => channel.invokeMethod<String>('screenshot');
+
   Future<List<VideoItem>> listVideos() async {
     final raw = await channel.invokeMethod<List<Object?>>('listVideos');
     return (raw ?? const <Object?>[])

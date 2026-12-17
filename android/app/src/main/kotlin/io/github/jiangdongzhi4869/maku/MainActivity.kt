@@ -2,21 +2,30 @@ package io.github.jiangdongzhi4869.maku
 
 import android.Manifest
 import android.app.PictureInPictureParams
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Rational
+import android.view.PixelCopy
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : FlutterActivity() {
 
@@ -143,6 +152,7 @@ class MainActivity : FlutterActivity() {
                     call.argument<Int>("height") ?: 9,
                     result,
                 )
+                "screenshot" -> takeScreenshot(result)
                 "storageGet" -> {
                     result.success(prefs.getString(call.argument<String>("key"), null))
                 }
@@ -281,6 +291,80 @@ class MainActivity : FlutterActivity() {
         } catch (e: Exception) {
             result.error("pip_failed", e.message, null)
         }
+    }
+
+    /** Saves the current video frame (as shown, subtitles included) as PNG into Pictures/Maku. */
+    private fun takeScreenshot(result: MethodChannel.Result) {
+        val view = mpvEngine?.surfaceView
+        if (view == null || view.width <= 0 || view.height <= 0) {
+            result.error("no_engine", "Player is not ready", null)
+            return
+        }
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        try {
+            PixelCopy.request(view, bitmap, { copyResult ->
+                if (copyResult != PixelCopy.SUCCESS) {
+                    bitmap.recycle()
+                    result.error("screenshot_failed", "PixelCopy error $copyResult", null)
+                    return@request
+                }
+                val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                val name = "Maku_$stamp.png"
+                Thread {
+                    try {
+                        val saved = saveBitmapToGallery(bitmap, name)
+                        bitmap.recycle()
+                        mainHandler.post { result.success(saved) }
+                    } catch (e: Exception) {
+                        bitmap.recycle()
+                        mainHandler.post { result.error("screenshot_failed", e.message, null) }
+                    }
+                }.start()
+            }, mainHandler)
+        } catch (e: Exception) {
+            bitmap.recycle()
+            result.error("screenshot_failed", e.message, null)
+        }
+    }
+
+    private fun saveBitmapToGallery(bitmap: Bitmap, name: String): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Maku")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val resolver = contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("MediaStore insert failed")
+            try {
+                val out = resolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Cannot open MediaStore output")
+                out.use { o ->
+                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, o)) {
+                        throw IllegalStateException("PNG encode failed")
+                    }
+                }
+                val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                resolver.update(uri, done, null, null)
+            } catch (e: Exception) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw e
+            }
+            return "Pictures/Maku/$name"
+        }
+        @Suppress("DEPRECATION")
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Maku")
+        if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("Cannot create Pictures/Maku")
+        val out = File(dir, name)
+        out.outputStream().use { o ->
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, o)) {
+                throw IllegalStateException("PNG encode failed")
+            }
+        }
+        MediaScannerConnection.scanFile(this, arrayOf(out.absolutePath), arrayOf("image/png"), null)
+        return "Pictures/Maku/$name"
     }
 
     override fun onPictureInPictureModeChanged(

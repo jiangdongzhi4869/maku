@@ -3,6 +3,7 @@ package io.github.jiangdongzhi4869.maku
 import android.content.Context
 import android.util.Log
 import android.view.Surface
+import android.view.SurfaceView
 import dev.jdtech.mpv.MPVLib
 import dev.jdtech.mpv.getPropertyNode
 import java.io.File
@@ -17,6 +18,10 @@ class MpvEngine(private val context: Context) {
     private var mpv: MPVLib? = null
     private var surface: Surface? = null
     private var pendingPath: String? = null
+
+    /** The SurfaceView currently showing the video (used for screenshots via PixelCopy). */
+    @Volatile
+    var surfaceView: SurfaceView? = null
 
     var onProperty: ((String, Any?) -> Unit)? = null
     var onFileLoaded: (() -> Unit)? = null

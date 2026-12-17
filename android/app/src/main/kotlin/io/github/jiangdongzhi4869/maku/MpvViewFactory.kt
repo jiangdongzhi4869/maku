@@ -23,12 +23,14 @@ private class MpvPlatformView(context: Context, private val engine: MpvEngine) :
 
     init {
         surfaceView.holder.addCallback(this)
+        engine.surfaceView = surfaceView
     }
 
     override fun getView(): View = surfaceView
 
     override fun dispose() {
         surfaceView.holder.removeCallback(this)
+        if (engine.surfaceView === surfaceView) engine.surfaceView = null
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {

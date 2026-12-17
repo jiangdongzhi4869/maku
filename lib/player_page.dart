@@ -624,6 +624,15 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
+  Future<void> _takeScreenshot() async {
+    try {
+      final saved = await MakuMpv.instance.takeScreenshot();
+      if (saved != null && mounted) _showOsd('截图已保存：$saved');
+    } catch (e) {
+      if (mounted) _showOsd('截图失败：$e');
+    }
+  }
+
   Widget _barButton(IconData icon, String tooltip, VoidCallback? onPressed) {
     return IconButton(
       icon: Icon(icon, color: onPressed == null ? Colors.white38 : Colors.white),
@@ -780,6 +789,7 @@ class _PlayerPageState extends State<PlayerPage> {
                           const Spacer(),
                           _barButton(Icons.playlist_play, '播放列表', _showPlaylistSheet),
                           _barButton(Icons.picture_in_picture_alt, '画中画', _enterPip),
+                          _barButton(Icons.photo_camera_outlined, '截图', _takeScreenshot),
                           _barButton(
                             Icons.skip_previous,
                             '上一个',
