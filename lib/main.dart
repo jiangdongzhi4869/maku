@@ -31,6 +31,13 @@ class MakuApp extends StatelessWidget {
   }
 }
 
+const Map<String, String> _kSortLabels = {
+  'name': '名称 A → Z',
+  'recent': '最近播放',
+  'duration': '时长（长 → 短）',
+  'size': '大小（大 → 小）',
+};
+
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
@@ -42,10 +49,22 @@ class _HomePageState extends State<HomePage> {
   List<VideoItem>? _videos;
   String? _error;
 
+  bool _searching = false;
+  String _query = '';
+  final TextEditingController _searchCtrl = TextEditingController();
+
+  LibrarySettings get _lib => MakuStore.instance.library;
+
   @override
   void initState() {
     super.initState();
     _refresh();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _refresh() async {
@@ -64,25 +83,182 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  bool _isFav(String path) => _lib.favorites.contains(path);
+
+  void _toggleFavorite(String path) {
+    final fav = _lib.favorites;
+    setState(() {
+      if (!fav.add(path)) fav.remove(path);
+    });
+    MakuStore.instance.saveLibrary();
+  }
+
+  void _toggleViewMode() {
+    setState(() => _lib.viewMode = _lib.viewMode == 'grid' ? 'list' : 'grid');
+    MakuStore.instance.saveLibrary();
+  }
+
+  void _onMenu(String value) {
+    if (value == 'refresh') {
+      _refresh();
+      return;
+    }
+    setState(() {
+      if (value == 'fav') {
+        _lib.favoritesOnly = !_lib.favoritesOnly;
+      } else if (_kSortLabels.containsKey(value)) {
+        _lib.sortKey = value;
+      }
+    });
+    MakuStore.instance.saveLibrary();
+  }
+
+  Future<void> _openPlayer(VideoItem v, List<VideoItem> all) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PlayerPage(
+          path: v.path,
+          title: v.name,
+          playlist: _folderPlaylist(all, v),
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  List<VideoItem> _visibleVideos(List<VideoItem> videos) {
+    final q = _query.trim().toLowerCase();
+    final history = MakuStore.instance.history;
+    final list = videos.where((v) {
+      if (_lib.favoritesOnly && !_isFav(v.path)) return false;
+      if (q.isNotEmpty && !v.name.toLowerCase().contains(q)) return false;
+      return true;
+    }).toList();
+    switch (_lib.sortKey) {
+      case 'recent':
+        list.sort((a, b) =>
+            (history[b.path]?.updatedAt ?? 0).compareTo(history[a.path]?.updatedAt ?? 0));
+      case 'duration':
+        list.sort((a, b) => b.durationMs.compareTo(a.durationMs));
+      case 'size':
+        list.sort((a, b) => b.sizeBytes.compareTo(a.sizeBytes));
+      default:
+        list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    }
+    return list;
+  }
+
+  String _watchedSuffix(VideoItem v) {
+    final entry = MakuStore.instance.history[v.path];
+    if (entry == null || entry.position <= 1) return '';
+    return ' · 看到 ${formatDuration(Duration(milliseconds: (entry.position * 1000).round()))}';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final filterActive = _lib.favoritesOnly || _lib.sortKey != 'name';
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Maku'),
-        actions: [
-          IconButton(
-            onPressed: _refresh,
-            icon: const Icon(Icons.refresh),
-            tooltip: '刷新',
-          ),
-          IconButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
-            ),
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: '设置',
-          ),
-        ],
+        title: _searching
+            ? TextField(
+                controller: _searchCtrl,
+                autofocus: true,
+                style: const TextStyle(fontSize: 18),
+                decoration: const InputDecoration(
+                  hintText: '搜索视频…',
+                  border: InputBorder.none,
+                ),
+                onChanged: (v) => setState(() => _query = v),
+              )
+            : const Text('Maku'),
+        actions: _searching
+            ? [
+                IconButton(
+                  tooltip: '关闭搜索',
+                  icon: const Icon(Icons.close),
+                  onPressed: () {
+                    _searchCtrl.clear();
+                    setState(() {
+                      _searching = false;
+                      _query = '';
+                    });
+                  },
+                ),
+              ]
+            : [
+                IconButton(
+                  tooltip: '搜索',
+                  icon: const Icon(Icons.search),
+                  onPressed: () => setState(() => _searching = true),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: '排序与筛选',
+                  icon: Icon(
+                    Icons.sort,
+                    color: filterActive ? Theme.of(context).colorScheme.primary : null,
+                  ),
+                  onSelected: _onMenu,
+                  itemBuilder: (ctx) => [
+                    for (final e in _kSortLabels.entries)
+                      PopupMenuItem<String>(
+                        value: e.key,
+                        child: Row(
+                          children: [
+                            Icon(
+                              _lib.sortKey == e.key
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_unchecked,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 12),
+                            Text(e.value),
+                          ],
+                        ),
+                      ),
+                    const PopupMenuDivider(),
+                    PopupMenuItem<String>(
+                      value: 'fav',
+                      child: Row(
+                        children: [
+                          Icon(
+                            _lib.favoritesOnly
+                                ? Icons.check_box
+                                : Icons.check_box_outline_blank,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 12),
+                          const Text('只看收藏'),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem<String>(
+                      value: 'refresh',
+                      child: Row(
+                        children: [
+                          Icon(Icons.refresh, size: 20),
+                          SizedBox(width: 12),
+                          Text('刷新'),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                IconButton(
+                  tooltip: _lib.viewMode == 'grid' ? '列表视图' : '网格视图',
+                  icon: Icon(_lib.viewMode == 'grid' ? Icons.view_list : Icons.grid_view),
+                  onPressed: _toggleViewMode,
+                ),
+                IconButton(
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
+                    );
+                    if (mounted) setState(() {});
+                  },
+                  icon: const Icon(Icons.settings_outlined),
+                  tooltip: '设置',
+                ),
+              ],
       ),
       body: _buildBody(context),
     );
@@ -104,36 +280,132 @@ class _HomePageState extends State<HomePage> {
     if (videos.isEmpty) {
       return const Center(child: Text('No videos found'));
     }
+    final visible = _visibleVideos(videos);
+    if (visible.isEmpty) {
+      final onlyFav = _lib.favoritesOnly && _query.trim().isEmpty;
+      return Center(child: Text(onlyFav ? '还没有收藏的视频' : '没有匹配的视频'));
+    }
+    return _lib.viewMode == 'grid'
+        ? _buildGrid(context, visible, videos)
+        : _buildList(context, visible, videos);
+  }
+
+  Widget _buildList(BuildContext context, List<VideoItem> visible, List<VideoItem> all) {
     return ListView.separated(
-      itemCount: videos.length,
+      itemCount: visible.length,
       separatorBuilder: (context, index) => const Divider(height: 1),
       itemBuilder: (context, index) {
-        final v = videos[index];
-        final entry = MakuStore.instance.history[v.path];
-        final watched = entry != null && entry.position > 1
-            ? ' · 看到 ${formatDuration(Duration(milliseconds: (entry.position * 1000).round()))}'
-            : '';
+        final v = visible[index];
+        final fav = _isFav(v.path);
         return ListTile(
           leading: const Icon(Icons.movie_outlined),
           title: Text(v.name, maxLines: 2, overflow: TextOverflow.ellipsis),
           subtitle: Text(
             '${formatDuration(Duration(milliseconds: v.durationMs))} · '
-            '${formatBytes(v.sizeBytes)} · ${v.width}x${v.height}$watched',
+            '${formatBytes(v.sizeBytes)} · ${v.width}x${v.height}${_watchedSuffix(v)}',
           ),
-          onTap: () async {
-            await Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => PlayerPage(
-                  path: v.path,
-                  title: v.name,
-                  playlist: _folderPlaylist(videos, v),
-                ),
-              ),
-            );
-            if (mounted) setState(() {});
-          },
+          trailing: IconButton(
+            tooltip: fav ? '取消收藏' : '收藏',
+            icon: Icon(
+              fav ? Icons.star : Icons.star_border,
+              color: fav ? Colors.amber : null,
+            ),
+            onPressed: () => _toggleFavorite(v.path),
+          ),
+          onTap: () => _openPlayer(v, all),
         );
       },
+    );
+  }
+
+  Widget _buildGrid(BuildContext context, List<VideoItem> visible, List<VideoItem> all) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = (constraints.maxWidth / 190).floor().clamp(2, 6);
+        return GridView.builder(
+          padding: const EdgeInsets.all(12),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            mainAxisExtent: 196,
+          ),
+          itemCount: visible.length,
+          itemBuilder: (context, index) => _gridItem(context, visible[index], all),
+        );
+      },
+    );
+  }
+
+  Widget _gridItem(BuildContext context, VideoItem v, List<VideoItem> all) {
+    final cs = Theme.of(context).colorScheme;
+    final fav = _isFav(v.path);
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _openPlayer(v, all),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: ColoredBox(
+                      color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+                      child: Icon(
+                        Icons.movie_outlined,
+                        size: 44,
+                        color: cs.onSurfaceVariant.withValues(alpha: 0.7),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    child: IconButton(
+                      tooltip: fav ? '取消收藏' : '收藏',
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
+                        fav ? Icons.star : Icons.star_border,
+                        size: 22,
+                        color: fav ? Colors.amber : Colors.white70,
+                      ),
+                      onPressed: () => _toggleFavorite(v.path),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    v.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${formatDuration(Duration(milliseconds: v.durationMs))} · '
+                    '${formatBytes(v.sizeBytes)}${_watchedSuffix(v)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

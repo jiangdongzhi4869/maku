@@ -173,6 +173,33 @@ class HistoryEntry {
       );
 }
 
+/// Home library preferences (view mode / sort / favorites).
+class LibrarySettings {
+  String viewMode = 'list'; // 'list' | 'grid'
+  String sortKey = 'name'; // 'name' | 'recent' | 'duration' | 'size'
+  bool favoritesOnly = false;
+  final Set<String> favorites = <String>{};
+
+  Map<String, Object?> toJson() => {
+        'viewMode': viewMode,
+        'sortKey': sortKey,
+        'favoritesOnly': favoritesOnly,
+        'favorites': favorites.toList(),
+      };
+
+  void applyJson(Map<String, Object?> j) {
+    viewMode = j['viewMode'] as String? ?? viewMode;
+    sortKey = j['sortKey'] as String? ?? sortKey;
+    favoritesOnly = j['favoritesOnly'] as bool? ?? favoritesOnly;
+    final fav = j['favorites'];
+    if (fav is List) {
+      favorites
+        ..clear()
+        ..addAll(fav.whereType<String>());
+    }
+  }
+}
+
 /// Small persistent store backed by Android SharedPreferences (via `maku/mpv`).
 class MakuStore {
   MakuStore._();
@@ -181,6 +208,7 @@ class MakuStore {
 
   final HistorySettings settings = HistorySettings();
   final PlayerSettings player = PlayerSettings();
+  final LibrarySettings library = LibrarySettings();
   final Map<String, HistoryEntry> history = {};
 
   bool _loaded = false;
@@ -209,7 +237,20 @@ class MakuStore {
         }
       }
     } catch (_) {}
+    try {
+      final raw = await MakuMpv.instance.storageGet('library');
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, Object?>) library.applyJson(decoded);
+      }
+    } catch (_) {}
     _loaded = true;
+  }
+
+  Future<void> saveLibrary() async {
+    try {
+      await MakuMpv.instance.storageSet('library', jsonEncode(library.toJson()));
+    } catch (_) {}
   }
 
   Future<void> saveSettings() async {
