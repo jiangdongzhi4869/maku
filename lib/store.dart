@@ -39,9 +39,9 @@ class HistorySettings {
   }
 }
 
-/// Subtitle look (mirrors mpv's sub-* options).
+/// Subtitle look (mirrors mpv's sub-* options). The font itself is always the
+/// bundled MiSans face; the remaining fields tune its appearance.
 class SubtitleSettings {
-  String font = 'MiSans';
   int fontSize = 55;
   int textColor = 0xFFFFFFFF;
   int outlineColor = 0xFF000000;
@@ -53,7 +53,6 @@ class SubtitleSettings {
   bool assOverride = false;
 
   Map<String, Object?> toJson() => {
-        'subFont': font,
         'subFontSize': fontSize,
         'subTextColor': textColor,
         'subOutlineColor': outlineColor,
@@ -64,7 +63,6 @@ class SubtitleSettings {
       };
 
   void applyJson(Map<String, Object?> j) {
-    font = j['subFont'] as String? ?? font;
     fontSize = (j['subFontSize'] as num?)?.toInt() ?? fontSize;
     textColor = (j['subTextColor'] as num?)?.toInt() ?? textColor;
     outlineColor = (j['subOutlineColor'] as num?)?.toInt() ?? outlineColor;

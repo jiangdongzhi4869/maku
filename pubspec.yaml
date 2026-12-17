@@ -58,10 +58,6 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  # MiSans font license agreement (bundled so every copy of the fonts keeps it).
-  assets:
-    - assets/licenses/MiSans_LICENSE.pdf
-
   # Bundled MiSans subtitle font, provided by Xiaomi under the MiSans Font
   # Intellectual Property License Agreement. The same files are copied at
   # runtime into mpv's sub-fonts-dir (see MpvEngine.kt).

@@ -92,16 +92,16 @@ whole when distributed.
 
 ### Bundled font — MiSans（内置字幕字体）
 
-`assets/fonts/MiSans-Regular.ttf` and `assets/fonts/MiSans-Bold.ttf` are bundled as the default
-subtitle font. **MiSans is provided by Xiaomi Inc.（小米科技有限责任公司）** under the
+`assets/fonts/MiSans-Regular.ttf` and `assets/fonts/MiSans-Bold.ttf` are bundled as the subtitle
+font. **MiSans is provided by Xiaomi Inc.（小米科技有限责任公司）** under the
 [MiSans Font Intellectual Property License Agreement](https://hyperos.mi.com/font/download). The
 font files are unmodified; they are used inside the app and are not sold or distributed separately.
-The full license text ships with the app at `assets/licenses/MiSans_LICENSE.pdf`.
+The license agreement (and this notice) is available from the official page linked above.
 
 感谢小米科技有限责任公司（Xiaomi）提供 MiSans 字体。本应用内置未经修改的
-`MiSans-Regular.ttf` / `MiSans-Bold.ttf` 作为默认字幕字体，依据《MiSans 字体知识产权许可协议》
-在软件中免费使用（含商业用途）；协议全文随应用附带于 `assets/licenses/MiSans_LICENSE.pdf`，
-亦可从官方页面获取：<https://hyperos.mi.com/font/download> 。
+`MiSans-Regular.ttf` / `MiSans-Bold.ttf` 作为字幕字体，依据《MiSans 字体知识产权许可协议》
+在软件中免费使用（含商业用途）；协议全文见官方页面：
+<https://hyperos.mi.com/font/download> 。
 
 MiSans 字体版权声明：Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.
 

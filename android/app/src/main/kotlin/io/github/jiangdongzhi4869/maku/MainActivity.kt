@@ -126,6 +126,15 @@ class MainActivity : FlutterActivity() {
                 }
                 "listVideos" -> listVideos(result)
                 "pickSubtitle" -> pickSubtitle(result)
+                "openUrl" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        result.success(null)
+                    } catch (e: Exception) {
+                        result.error("open_url_failed", e.message, null)
+                    }
+                }
                 "storageGet" -> {
                     result.success(prefs.getString(call.argument<String>("key"), null))
                 }

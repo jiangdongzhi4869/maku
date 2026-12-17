@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'mpv.dart';
 import 'store.dart';
 
 const Map<String, int> _kTextColors = {
@@ -21,12 +22,7 @@ const Map<String, int> _kOutlineColors = {
   '棕色': 0xFF6B3A1E,
 };
 
-const Map<String, String> _kFonts = {
-  'MiSans': '默认（MiSans）',
-  'Noto Sans CJK SC': '黑体',
-  'Noto Serif CJK SC': '宋体',
-  'monospace': '等宽',
-};
+const String _kRepoUrl = 'https://github.com/jiangdongzhi4869/maku';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -97,45 +93,14 @@ class _SettingsPageState extends State<SettingsPage> {
     if (picked != null) _update(() => onPicked(picked));
   }
 
-  Future<void> _pickFont() async {
-    const custom = '__custom__';
-    final picked = await _pickRaw<String>(
-      title: '字幕字体',
-      current: _s.font,
-      options: [..._kFonts.keys, custom],
-      label: (f) => f == custom ? '自定义字体名…' : (_kFonts[f] ?? f),
-    );
-    if (picked == null) return;
-    if (picked != custom) {
-      _update(() => _s.font = picked);
-      return;
+  Future<void> _openUrl(String url) async {
+    try {
+      await MakuMpv.instance.openUrl(url);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('无法打开链接：$e')));
+      }
     }
-    if (!mounted) return;
-    final controller = TextEditingController(text: _s.font);
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('自定义字体名'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: '输入手机里已安装的字体名'),
-          onSubmitted: (v) => Navigator.of(ctx).pop(v),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(controller.text),
-            child: const Text('确定'),
-          ),
-        ],
-      ),
-    );
-    final trimmed = name?.trim();
-    if (trimmed != null && trimmed.isNotEmpty) _update(() => _s.font = trimmed);
   }
 
   Widget _swatch(int argb) => Container(
@@ -167,11 +132,6 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _subtitleStyleSection() {
     return Column(
       children: [
-        ListTile(
-          title: const Text('字体'),
-          trailing: Text(_kFonts[_s.font] ?? _s.font),
-          onTap: _pickFont,
-        ),
         ListTile(
           title: const Text('字号'),
           trailing: Text('${_s.fontSize}'),
@@ -385,6 +345,11 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: const Text('内置 MiSans 字体由小米科技有限责任公司（Xiaomi）提供，依据《MiSans 字体知识产权许可协议》免费使用'),
             onTap: _showMiSansLicense,
           ),
+          ListTile(
+            title: const Text('项目仓库'),
+            subtitle: const Text(_kRepoUrl),
+            onTap: () => _openUrl(_kRepoUrl),
+          ),
         ],
       ),
     );
@@ -397,7 +362,7 @@ class _SettingsPageState extends State<SettingsPage> {
         title: const Text('MiSans 字体知识产权许可协议'),
         content: const SingleChildScrollView(
           child: Text(
-            '本应用内置 MiSans 字体（MiSans-Regular、MiSans-Bold）作为默认字幕字体。\n\n'
+            '本应用内置 MiSans 字体（MiSans-Regular、MiSans-Bold）作为字幕字体。\n\n'
             'MiSans 字体由小米科技有限责任公司（Xiaomi）提供，版权归小米科技有限责任公司所有。\n'
             'Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.\n\n'
             '根据《MiSans 字体知识产权许可协议》，小米授予您不可转让的、非独占的、免版税的、可撤销的、全球性的版权许可，可免费使用（含商业用途），但须遵守以下条件：\n'
@@ -405,8 +370,8 @@ class _SettingsPageState extends State<SettingsPage> {
             '2. 不得对 MiSans 字体或其任何单独组件进行改编或二次开发；\n'
             '3. 不得单独将 MiSans 字体或其组件对外租赁、再许可、出借、分发或售卖；\n'
             '4. 应在字体的任何副本中保留版权声明和本协议。\n\n'
-            '协议全文随应用附带（assets/licenses/MiSans_LICENSE.pdf），也可在官方页面查看：\n'
-            'https://hyperos.mi.com/font/download',
+            '协议全文见项目仓库 README：\n$_kRepoUrl\n'
+            '官方页面：\nhttps://hyperos.mi.com/font/download',
           ),
         ),
         actions: [
@@ -429,7 +394,7 @@ class _SubtitlePreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = TextStyle(
-      fontFamily: style.font,
+      fontFamily: 'MiSans',
       fontSize: (style.fontSize * 0.5).clamp(16.0, 44.0),
       fontWeight: style.bold ? FontWeight.w700 : FontWeight.w400,
       color: Color(style.textColor),

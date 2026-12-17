@@ -120,6 +120,9 @@ class MakuMpv {
   /// the app cache. Returns the local path, or null if the user cancelled.
   Future<String?> pickSubtitle() => channel.invokeMethod<String>('pickSubtitle');
 
+  /// Opens [url] in the system browser.
+  Future<void> openUrl(String url) => channel.invokeMethod<void>('openUrl', {'url': url});
+
   Future<List<VideoItem>> listVideos() async {
     final raw = await channel.invokeMethod<List<Object?>>('listVideos');
     return (raw ?? const <Object?>[])
