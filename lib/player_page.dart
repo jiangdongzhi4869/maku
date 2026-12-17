@@ -48,6 +48,9 @@ class _PlayerPageState extends State<PlayerPage> {
   double _speedBeforeLongPress = 1.0;
   bool _boosting = false;
   Timer? _saveTimer;
+  double _doubleTapX = 0;
+
+  PlayerSettings get _p => MakuStore.instance.player;
 
   @override
   void initState() {
@@ -69,6 +72,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _start() async {
     try {
       await MakuMpv.instance.init();
+      await MakuMpv.instance.setProperty('sub-auto', _p.subtitleAutoLoad ? 'exact' : 'no');
       await MakuMpv.instance.load(widget.path);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
@@ -145,8 +149,8 @@ class _PlayerPageState extends State<PlayerPage> {
 
   void _scheduleHide() {
     _hideTimer?.cancel();
-    if (_paused) return;
-    _hideTimer = Timer(const Duration(seconds: 4), () {
+    if (_paused || !_p.autoHideControls) return;
+    _hideTimer = Timer(Duration(seconds: _p.autoHideSeconds), () {
       if (mounted && !_paused) setState(() => _controlsVisible = false);
     });
   }
@@ -238,15 +242,30 @@ class _PlayerPageState extends State<PlayerPage> {
 
   // ---- gestures ----
 
+  void _onDoubleTapDown(TapDownDetails d) {
+    _doubleTapX = d.localPosition.dx;
+  }
+
   void _onDoubleTap() {
-    MakuMpv.instance.setPause(!_paused);
+    if (_p.doubleTapSeekEnabled) {
+      final width = MediaQuery.sizeOf(context).width;
+      final sec = _p.doubleTapSeekSeconds.toDouble();
+      final forward = _doubleTapX >= width / 2;
+      final target = (_position + (forward ? sec : -sec)).clamp(0.0, _duration > 0 ? _duration : 0.0);
+      MakuMpv.instance.seek(target);
+      _showOsd('${forward ? '快进' : '快退'} ${_p.doubleTapSeekSeconds}s');
+    } else if (_p.doubleTapEnabled) {
+      MakuMpv.instance.setPause(!_paused);
+    }
   }
 
   void _onLongPressStart(LongPressStartDetails d) {
+    if (!_p.longPressEnabled) return;
     _speedBeforeLongPress = _speed;
     _boosting = true;
-    MakuMpv.instance.setProperty('speed', '2.0');
-    _showOsd('2.00x 快进中');
+    final target = _p.longPressSpeed;
+    MakuMpv.instance.setProperty('speed', target.toStringAsFixed(2));
+    _showOsd('${target.toStringAsFixed(2)}x 快进中');
   }
 
   void _onLongPressEnd(LongPressEndDetails d) {
@@ -257,7 +276,7 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void _onHorizontalDragStart(DragStartDetails d) {
-    if (_duration <= 0) return;
+    if (!_p.horizontalDragEnabled || _duration <= 0) return;
     _dragSeeking = true;
     _seekStartPos = _position;
     _seekDeltaX = 0;
@@ -291,10 +310,12 @@ class _PlayerPageState extends State<PlayerPage> {
     final height = MediaQuery.sizeOf(context).height;
     final delta = -(d.primaryDelta ?? 0) / height;
     if (_verticalLeft) {
+      if (!_p.verticalLeftEnabled) return;
       _brightness = (_brightness + delta).clamp(0.01, 1.0);
       MakuMpv.instance.setBrightness(_brightness);
       _showOsd('亮度 ${(_brightness * 100).round()}%');
     } else {
+      if (!_p.verticalRightEnabled) return;
       _volume = (_volume + delta * 100).clamp(0.0, 100.0);
       MakuMpv.instance.setProperty('volume', _volume.toStringAsFixed(1));
       _showOsd('音量 ${_volume.round()}');
@@ -404,6 +425,7 @@ class _PlayerPageState extends State<PlayerPage> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: _toggleControls,
+              onDoubleTapDown: _onDoubleTapDown,
               onDoubleTap: _onDoubleTap,
               onLongPressStart: _onLongPressStart,
               onLongPressEnd: _onLongPressEnd,

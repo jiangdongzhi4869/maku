@@ -39,6 +39,49 @@ class HistorySettings {
   }
 }
 
+/// Player behaviour settings (controls / gestures / subtitles).
+class PlayerSettings {
+  bool autoHideControls = true;
+  int autoHideSeconds = 4;
+  bool doubleTapEnabled = true;
+  bool doubleTapSeekEnabled = false;
+  int doubleTapSeekSeconds = 8;
+  bool longPressEnabled = true;
+  double longPressSpeed = 2.0;
+  bool horizontalDragEnabled = true;
+  bool verticalLeftEnabled = true;
+  bool verticalRightEnabled = true;
+  bool subtitleAutoLoad = true;
+
+  Map<String, Object?> toJson() => {
+        'autoHideControls': autoHideControls,
+        'autoHideSeconds': autoHideSeconds,
+        'doubleTapEnabled': doubleTapEnabled,
+        'doubleTapSeekEnabled': doubleTapSeekEnabled,
+        'doubleTapSeekSeconds': doubleTapSeekSeconds,
+        'longPressEnabled': longPressEnabled,
+        'longPressSpeed': longPressSpeed,
+        'horizontalDragEnabled': horizontalDragEnabled,
+        'verticalLeftEnabled': verticalLeftEnabled,
+        'verticalRightEnabled': verticalRightEnabled,
+        'subtitleAutoLoad': subtitleAutoLoad,
+      };
+
+  void applyJson(Map<String, Object?> j) {
+    autoHideControls = j['autoHideControls'] as bool? ?? autoHideControls;
+    autoHideSeconds = (j['autoHideSeconds'] as num?)?.toInt() ?? autoHideSeconds;
+    doubleTapEnabled = j['doubleTapEnabled'] as bool? ?? doubleTapEnabled;
+    doubleTapSeekEnabled = j['doubleTapSeekEnabled'] as bool? ?? doubleTapSeekEnabled;
+    doubleTapSeekSeconds = (j['doubleTapSeekSeconds'] as num?)?.toInt() ?? doubleTapSeekSeconds;
+    longPressEnabled = j['longPressEnabled'] as bool? ?? longPressEnabled;
+    longPressSpeed = (j['longPressSpeed'] as num?)?.toDouble() ?? longPressSpeed;
+    horizontalDragEnabled = j['horizontalDragEnabled'] as bool? ?? horizontalDragEnabled;
+    verticalLeftEnabled = j['verticalLeftEnabled'] as bool? ?? verticalLeftEnabled;
+    verticalRightEnabled = j['verticalRightEnabled'] as bool? ?? verticalRightEnabled;
+    subtitleAutoLoad = j['subtitleAutoLoad'] as bool? ?? subtitleAutoLoad;
+  }
+}
+
 /// Saved playback state for one video.
 class HistoryEntry {
   HistoryEntry({
@@ -87,6 +130,7 @@ class MakuStore {
   static final MakuStore instance = MakuStore._();
 
   final HistorySettings settings = HistorySettings();
+  final PlayerSettings player = PlayerSettings();
   final Map<String, HistoryEntry> history = {};
 
   bool _loaded = false;
@@ -97,7 +141,10 @@ class MakuStore {
       final raw = await MakuMpv.instance.storageGet('settings');
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw);
-        if (decoded is Map<String, Object?>) settings.applyJson(decoded);
+        if (decoded is Map<String, Object?>) {
+          settings.applyJson(decoded);
+          player.applyJson(decoded);
+        }
       }
     } catch (_) {}
     try {
@@ -116,7 +163,10 @@ class MakuStore {
 
   Future<void> saveSettings() async {
     try {
-      await MakuMpv.instance.storageSet('settings', jsonEncode(settings.toJson()));
+      await MakuMpv.instance.storageSet(
+        'settings',
+        jsonEncode({...settings.toJson(), ...player.toJson()}),
+      );
     } catch (_) {}
   }
 
