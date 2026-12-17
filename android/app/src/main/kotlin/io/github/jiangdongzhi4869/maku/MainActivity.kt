@@ -1,14 +1,17 @@
 package io.github.jiangdongzhi4869.maku
 
 import android.Manifest
+import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
+import android.util.Rational
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -135,6 +138,11 @@ class MainActivity : FlutterActivity() {
                         result.error("open_url_failed", e.message, null)
                     }
                 }
+                "enterPip" -> enterPip(
+                    call.argument<Int>("width") ?: 16,
+                    call.argument<Int>("height") ?: 9,
+                    result,
+                )
                 "storageGet" -> {
                     result.success(prefs.getString(call.argument<String>("key"), null))
                 }
@@ -249,6 +257,40 @@ class MainActivity : FlutterActivity() {
             ?: throw IllegalStateException("Cannot open selected file")
         input.use { ins -> out.outputStream().use { outs -> ins.copyTo(outs) } }
         return out.absolutePath
+    }
+
+    /** Enters Android picture-in-picture mode with the video's aspect ratio. */
+    private fun enterPip(width: Int, height: Int, result: MethodChannel.Result) {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            result.success(false)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isInPictureInPictureMode) {
+            result.success(true)
+            return
+        }
+        try {
+            val w = if (width > 0) width else 16
+            val h = if (height > 0) height else 9
+            // Android only accepts aspect ratios roughly within 0.42 .. 2.39.
+            val ratio = (w.toDouble() / h.toDouble()).coerceIn(0.42, 2.39)
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
+                .build()
+            result.success(enterPictureInPictureMode(params))
+        } catch (e: Exception) {
+            result.error("pip_failed", e.message, null)
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        mainHandler.post {
+            channel?.invokeMethod("pipChanged", mapOf("inPip" to isInPictureInPictureMode))
+        }
     }
 
     companion object {

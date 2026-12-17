@@ -45,6 +45,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   // Controls & OSD.
   bool _controlsVisible = true;
+  bool _inPip = false;
   Timer? _hideTimer;
   String? _osd;
   Timer? _osdTimer;
@@ -187,6 +188,22 @@ class _PlayerPageState extends State<PlayerPage> {
         _restoreState();
       case 'endFile':
         setState(() => _fileLoaded = false);
+      case 'pipChanged':
+        final args = call.arguments as Map<Object?, Object?>?;
+        final inPip = args?['inPip'] == true;
+        _hideTimer?.cancel();
+        _osdTimer?.cancel();
+        setState(() {
+          _inPip = inPip;
+          if (inPip) {
+            _controlsVisible = false;
+            _osd = null;
+            _dragSeeking = false;
+          } else {
+            _controlsVisible = true;
+          }
+        });
+        if (!inPip) _scheduleHide();
     }
   }
 
@@ -209,7 +226,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   void _scheduleHide() {
     _hideTimer?.cancel();
-    if (_paused || !_p.autoHideControls) return;
+    if (_inPip || _paused || !_p.autoHideControls) return;
     _hideTimer = Timer(Duration(seconds: _p.autoHideSeconds), () {
       if (mounted && !_paused) setState(() => _controlsVisible = false);
     });
@@ -221,6 +238,7 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void _toggleControls() {
+    if (_inPip) return;
     if (_controlsVisible) {
       _hideTimer?.cancel();
       setState(() => _controlsVisible = false);
@@ -230,6 +248,7 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void _showOsd(String text) {
+    if (_inPip) return;
     _osdTimer?.cancel();
     setState(() => _osd = text);
     _osdTimer = Timer(const Duration(milliseconds: 1400), () {
@@ -369,6 +388,7 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void _onDoubleTap() {
+    if (_inPip) return;
     if (_p.doubleTapSeekEnabled) {
       final width = MediaQuery.sizeOf(context).width;
       final sec = _p.doubleTapSeekSeconds.toDouble();
@@ -382,7 +402,7 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void _onLongPressStart(LongPressStartDetails d) {
-    if (!_p.longPressEnabled) return;
+    if (_inPip || !_p.longPressEnabled) return;
     _speedBeforeLongPress = _speed;
     _boosting = true;
     final target = _p.longPressSpeed;
@@ -398,7 +418,7 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void _onHorizontalDragStart(DragStartDetails d) {
-    if (!_p.horizontalDragEnabled || _duration <= 0) return;
+    if (_inPip || !_p.horizontalDragEnabled || _duration <= 0) return;
     _dragSeeking = true;
     _seekStartPos = _position;
     _seekDeltaX = 0;
@@ -429,6 +449,7 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void _onVerticalDragUpdate(DragUpdateDetails d) {
+    if (_inPip) return;
     final height = MediaQuery.sizeOf(context).height;
     final delta = -(d.primaryDelta ?? 0) / height;
     if (_verticalLeft) {
@@ -592,6 +613,17 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
+  Future<void> _enterPip() async {
+    final w = _current.width > 0 ? _current.width : 16;
+    final h = _current.height > 0 ? _current.height : 9;
+    try {
+      final ok = await MakuMpv.instance.enterPip(width: w, height: h);
+      if (!ok && mounted) _showOsd('无法进入画中画');
+    } catch (e) {
+      if (mounted) _showOsd('无法进入画中画：$e');
+    }
+  }
+
   Widget _barButton(IconData icon, String tooltip, VoidCallback? onPressed) {
     return IconButton(
       icon: Icon(icon, color: onPressed == null ? Colors.white38 : Colors.white),
@@ -747,6 +779,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         children: [
                           const Spacer(),
                           _barButton(Icons.playlist_play, '播放列表', _showPlaylistSheet),
+                          _barButton(Icons.picture_in_picture_alt, '画中画', _enterPip),
                           _barButton(
                             Icons.skip_previous,
                             '上一个',

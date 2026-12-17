@@ -123,6 +123,10 @@ class MakuMpv {
   /// Opens [url] in the system browser.
   Future<void> openUrl(String url) => channel.invokeMethod<void>('openUrl', {'url': url});
 
+  /// Enters Android picture-in-picture mode using the video's aspect ratio.
+  Future<bool> enterPip({int width = 16, int height = 9}) async =>
+      (await channel.invokeMethod<bool>('enterPip', {'width': width, 'height': height})) ?? false;
+
   Future<List<VideoItem>> listVideos() async {
     final raw = await channel.invokeMethod<List<Object?>>('listVideos');
     return (raw ?? const <Object?>[])
