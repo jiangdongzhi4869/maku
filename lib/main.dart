@@ -123,7 +123,11 @@ class _HomePageState extends State<HomePage> {
           onTap: () async {
             await Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => PlayerPage(path: v.path, title: v.name),
+                builder: (_) => PlayerPage(
+                  path: v.path,
+                  title: v.name,
+                  playlist: _folderPlaylist(videos, v),
+                ),
               ),
             );
             if (mounted) setState(() {});
@@ -131,5 +135,18 @@ class _HomePageState extends State<HomePage> {
         );
       },
     );
+  }
+
+  /// Videos sharing the current video's folder, sorted by name.
+  static List<VideoItem> _folderPlaylist(List<VideoItem> all, VideoItem current) {
+    String dirOf(String p) {
+      final i = p.lastIndexOf('/');
+      return i < 0 ? '' : p.substring(0, i);
+    }
+
+    final dir = dirOf(current.path);
+    final items = all.where((v) => dirOf(v.path) == dir).toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return items.isEmpty ? [current] : items;
   }
 }

@@ -2,6 +2,32 @@ import 'package:material_ui/material_ui.dart';
 
 import 'store.dart';
 
+const Map<String, int> _kTextColors = {
+  '白色': 0xFFFFFFFF,
+  '黄色': 0xFFFFFF00,
+  '青色': 0xFF00FFFF,
+  '绿色': 0xFF00FF00,
+  '橙色': 0xFFFFA500,
+  '粉色': 0xFFFF69B4,
+  '红色': 0xFFFF4040,
+  '紫色': 0xFFB266FF,
+};
+
+const Map<String, int> _kOutlineColors = {
+  '黑色': 0xFF000000,
+  '深灰': 0xFF333333,
+  '白色': 0xFFFFFFFF,
+  '蓝色': 0xFF1E40FF,
+  '棕色': 0xFF6B3A1E,
+};
+
+const Map<String, String> _kFonts = {
+  'Roboto': '默认（Roboto）',
+  'Noto Sans CJK SC': '思源黑体',
+  'Noto Serif CJK SC': '思源宋体',
+  'monospace': '等宽',
+};
+
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
@@ -12,20 +38,21 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   final HistorySettings _h = MakuStore.instance.settings;
   final PlayerSettings _p = MakuStore.instance.player;
+  SubtitleSettings get _s => _p.sub;
 
   void _update(VoidCallback change) {
     setState(change);
     MakuStore.instance.saveSettings();
   }
 
-  Future<void> _pickInt({
+  Future<T?> _pickRaw<T>({
     required String title,
-    required int current,
-    required List<int> options,
-    required String Function(int) label,
-    required void Function(int) onPicked,
-  }) async {
-    final picked = await showDialog<int>(
+    required T current,
+    required List<T> options,
+    required String Function(T) label,
+    Widget Function(T)? leading,
+  }) {
+    return showDialog<T>(
       context: context,
       builder: (ctx) => SimpleDialog(
         title: Text(title),
@@ -36,10 +63,13 @@ class _SettingsPageState extends State<SettingsPage> {
               child: Row(
                 children: [
                   Icon(
-                    o == current ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                    o == current
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
                     size: 20,
                   ),
                   const SizedBox(width: 12),
+                  if (leading != null) ...[leading(o), const SizedBox(width: 8)],
                   Text(label(o)),
                 ],
               ),
@@ -47,36 +77,172 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
     );
+  }
+
+  Future<void> _pick<T>({
+    required String title,
+    required T current,
+    required List<T> options,
+    required String Function(T) label,
+    required void Function(T) onPicked,
+    Widget Function(T)? leading,
+  }) async {
+    final picked = await _pickRaw<T>(
+      title: title,
+      current: current,
+      options: options,
+      label: label,
+      leading: leading,
+    );
     if (picked != null) _update(() => onPicked(picked));
   }
 
-  Future<void> _pickSpeed() async {
-    const speeds = [1.5, 2.0, 2.5, 3.0];
-    final picked = await showDialog<double>(
+  Future<void> _pickFont() async {
+    const custom = '__custom__';
+    final picked = await _pickRaw<String>(
+      title: '字幕字体',
+      current: _s.font,
+      options: [..._kFonts.keys, custom],
+      label: (f) => f == custom ? '自定义字体名…' : (_kFonts[f] ?? f),
+    );
+    if (picked == null) return;
+    if (picked != custom) {
+      _update(() => _s.font = picked);
+      return;
+    }
+    if (!mounted) return;
+    final controller = TextEditingController(text: _s.font);
+    final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('长按时的倍速'),
-        children: [
-          for (final s in speeds)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(ctx).pop(s),
-              child: Row(
-                children: [
-                  Icon(
-                    (s - _p.longPressSpeed).abs() < 0.001
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_unchecked,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 12),
-                  Text('${s}x'),
-                ],
-              ),
-            ),
+      builder: (ctx) => AlertDialog(
+        title: const Text('自定义字体名'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: '例如 Noto Sans CJK SC'),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(controller.text),
+            child: const Text('确定'),
+          ),
         ],
       ),
     );
-    if (picked != null) _update(() => _p.longPressSpeed = picked);
+    final trimmed = name?.trim();
+    if (trimmed != null && trimmed.isNotEmpty) _update(() => _s.font = trimmed);
+  }
+
+  Widget _swatch(int argb) => Container(
+        width: 18,
+        height: 18,
+        decoration: BoxDecoration(
+          color: Color(argb),
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white38),
+        ),
+      );
+
+  String _colorLabel(Map<String, int> map, int value) {
+    for (final e in map.entries) {
+      if (e.value == value) return e.key;
+    }
+    return '#${value.toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
+  }
+
+  String _num(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+
+  Widget _colorTrailing(int argb, Map<String, int> names) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [_swatch(argb), const SizedBox(width: 8), Text(_colorLabel(names, argb))],
+    );
+  }
+
+  Widget _subtitleStyleSection() {
+    return Column(
+      children: [
+        ListTile(
+          title: const Text('字体'),
+          trailing: Text(_kFonts[_s.font] ?? _s.font),
+          onTap: _pickFont,
+        ),
+        ListTile(
+          title: const Text('字号'),
+          trailing: Text('${_s.fontSize}'),
+          onTap: () => _pick<int>(
+            title: '字幕字号',
+            current: _s.fontSize,
+            options: const [36, 42, 48, 55, 65, 75, 90],
+            label: (o) => '$o',
+            onPicked: (o) => _s.fontSize = o,
+          ),
+        ),
+        ListTile(
+          title: const Text('文字颜色'),
+          trailing: _colorTrailing(_s.textColor, _kTextColors),
+          onTap: () => _pick<int>(
+            title: '文字颜色',
+            current: _s.textColor,
+            options: _kTextColors.values.toList(),
+            label: (c) => _colorLabel(_kTextColors, c),
+            leading: _swatch,
+            onPicked: (c) => _s.textColor = c,
+          ),
+        ),
+        ListTile(
+          title: const Text('边框颜色'),
+          trailing: _colorTrailing(_s.outlineColor, _kOutlineColors),
+          onTap: () => _pick<int>(
+            title: '边框颜色',
+            current: _s.outlineColor,
+            options: _kOutlineColors.values.toList(),
+            label: (c) => _colorLabel(_kOutlineColors, c),
+            leading: _swatch,
+            onPicked: (c) => _s.outlineColor = c,
+          ),
+        ),
+        ListTile(
+          title: const Text('边框粗细'),
+          trailing: Text(_num(_s.outlineSize)),
+          onTap: () => _pick<double>(
+            title: '边框粗细',
+            current: _s.outlineSize,
+            options: const [0.0, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0],
+            label: _num,
+            onPicked: (v) => _s.outlineSize = v,
+          ),
+        ),
+        ListTile(
+          title: const Text('阴影大小'),
+          trailing: Text(_num(_s.shadowOffset)),
+          onTap: () => _pick<double>(
+            title: '阴影大小',
+            current: _s.shadowOffset,
+            options: const [0.0, 1.0, 2.0, 3.0, 4.0],
+            label: _num,
+            onPicked: (v) => _s.shadowOffset = v,
+          ),
+        ),
+        SwitchListTile(
+          title: const Text('粗体'),
+          value: _s.bold,
+          onChanged: (v) => _update(() => _s.bold = v),
+        ),
+        SwitchListTile(
+          title: const Text('覆盖 ASS 样式'),
+          subtitle: const Text('用上面的字体、字号、颜色覆盖 ASS 字幕自带样式'),
+          value: _s.assOverride,
+          onChanged: (v) => _update(() => _s.assOverride = v),
+        ),
+        _SubtitlePreview(style: _s),
+      ],
+    );
   }
 
   @override
@@ -128,7 +294,7 @@ class _SettingsPageState extends State<SettingsPage> {
             title: const Text('隐藏时长'),
             enabled: _p.autoHideControls,
             trailing: Text('${_p.autoHideSeconds} 秒'),
-            onTap: () => _pickInt(
+            onTap: () => _pick<int>(
               title: '自动隐藏时长',
               current: _p.autoHideSeconds,
               options: const [2, 4, 6, 8, 10, 15],
@@ -154,7 +320,7 @@ class _SettingsPageState extends State<SettingsPage> {
             title: const Text('快进 / 快退时长'),
             enabled: _p.doubleTapSeekEnabled,
             trailing: Text('${_p.doubleTapSeekSeconds}s'),
-            onTap: () => _pickInt(
+            onTap: () => _pick<int>(
               title: '快进 / 快退时长',
               current: _p.doubleTapSeekSeconds,
               options: const [3, 5, 8, 10, 15, 30],
@@ -169,11 +335,17 @@ class _SettingsPageState extends State<SettingsPage> {
             onChanged: (v) => _update(() => _p.longPressEnabled = v),
           ),
           ListTile(
-            title: const Text('倍速'),
-            subtitle: const Text('长按时的倍速'),
+            title: const Text('长按倍速'),
+            subtitle: const Text('长按时的播放速度'),
             enabled: _p.longPressEnabled,
             trailing: Text(_p.longPressSpeed.toStringAsFixed(2)),
-            onTap: _pickSpeed,
+            onTap: () => _pick<double>(
+              title: '长按时的倍速',
+              current: _p.longPressSpeed,
+              options: const [1.5, 2.0, 2.5, 3.0],
+              label: (s) => '${s}x',
+              onPicked: (s) => _p.longPressSpeed = s,
+            ),
           ),
           SwitchListTile(
             title: const Text('水平滑动'),
@@ -201,6 +373,7 @@ class _SettingsPageState extends State<SettingsPage> {
             value: _p.subtitleAutoLoad,
             onChanged: (v) => _update(() => _p.subtitleAutoLoad = v),
           ),
+          _subtitleStyleSection(),
           const Divider(),
           const _SectionHeader('关于'),
           const ListTile(
@@ -208,6 +381,64 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: Text('基于 Flutter + libmpv（mpv / FFmpeg / libplacebo）'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Rough on-screen preview of the subtitle style settings.
+class _SubtitlePreview extends StatelessWidget {
+  const _SubtitlePreview({required this.style});
+
+  final SubtitleSettings style;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = TextStyle(
+      fontFamily: style.font,
+      fontSize: (style.fontSize * 0.5).clamp(16.0, 44.0),
+      fontWeight: style.bold ? FontWeight.w700 : FontWeight.w400,
+      color: Color(style.textColor),
+      shadows: style.shadowOffset > 0
+          ? [
+              Shadow(
+                color: Colors.black.withValues(alpha: 0.6),
+                offset: Offset(style.shadowOffset, style.shadowOffset),
+              ),
+            ]
+          : null,
+    );
+    final stroke = style.outlineSize > 0
+        ? base.copyWith(
+            color: null,
+            foreground: Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = style.outlineSize * 0.5
+              ..strokeJoin = StrokeJoin.round
+              ..color = Color(style.outlineColor),
+          )
+        : null;
+    const sample = '字幕样式预览 Subtitle 123';
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      height: 96,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: Colors.black,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (stroke != null) Text(sample, style: stroke, maxLines: 1),
+              Text(sample, style: base, maxLines: 1),
+            ],
+          ),
+        ),
       ),
     );
   }

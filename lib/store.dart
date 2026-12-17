@@ -39,6 +39,53 @@ class HistorySettings {
   }
 }
 
+/// Subtitle look (mirrors mpv's sub-* options).
+class SubtitleSettings {
+  String font = 'Roboto';
+  int fontSize = 55;
+  int textColor = 0xFFFFFFFF;
+  int outlineColor = 0xFF000000;
+  double outlineSize = 2.0;
+  double shadowOffset = 0.0;
+  bool bold = false;
+
+  /// When true, the style above also overrides ASS subtitles' own styling.
+  bool assOverride = false;
+
+  Map<String, Object?> toJson() => {
+        'subFont': font,
+        'subFontSize': fontSize,
+        'subTextColor': textColor,
+        'subOutlineColor': outlineColor,
+        'subOutlineSize': outlineSize,
+        'subShadowOffset': shadowOffset,
+        'subBold': bold,
+        'subAssOverride': assOverride,
+      };
+
+  void applyJson(Map<String, Object?> j) {
+    font = j['subFont'] as String? ?? font;
+    fontSize = (j['subFontSize'] as num?)?.toInt() ?? fontSize;
+    textColor = (j['subTextColor'] as num?)?.toInt() ?? textColor;
+    outlineColor = (j['subOutlineColor'] as num?)?.toInt() ?? outlineColor;
+    outlineSize = (j['subOutlineSize'] as num?)?.toDouble() ?? outlineSize;
+    shadowOffset = (j['subShadowOffset'] as num?)?.toDouble() ?? shadowOffset;
+    bold = j['subBold'] as bool? ?? bold;
+    assOverride = j['subAssOverride'] as bool? ?? assOverride;
+  }
+
+  /// mpv colour syntax: `r/g/b/a` with each component in 0.0–1.0.
+  /// [alphaScale] multiplies the alpha channel (e.g. translucent shadows).
+  static String mpvColor(int argb, {double alphaScale = 1.0}) {
+    final a = ((argb >> 24) & 0xFF) / 255.0 * alphaScale;
+    final r = ((argb >> 16) & 0xFF) / 255.0;
+    final g = ((argb >> 8) & 0xFF) / 255.0;
+    final b = (argb & 0xFF) / 255.0;
+    return '${r.toStringAsFixed(3)}/${g.toStringAsFixed(3)}/'
+        '${b.toStringAsFixed(3)}/${a.toStringAsFixed(3)}';
+  }
+}
+
 /// Player behaviour settings (controls / gestures / subtitles).
 class PlayerSettings {
   bool autoHideControls = true;
@@ -52,6 +99,7 @@ class PlayerSettings {
   bool verticalLeftEnabled = true;
   bool verticalRightEnabled = true;
   bool subtitleAutoLoad = true;
+  final SubtitleSettings sub = SubtitleSettings();
 
   Map<String, Object?> toJson() => {
         'autoHideControls': autoHideControls,
@@ -91,6 +139,7 @@ class HistoryEntry {
     this.brightness,
     this.subtitleTrackId,
     this.audioTrackId,
+    this.externalSubPath,
     this.updatedAt = 0,
   });
 
@@ -100,6 +149,7 @@ class HistoryEntry {
   double? brightness;
   int? subtitleTrackId;
   int? audioTrackId;
+  String? externalSubPath;
   int updatedAt;
 
   Map<String, Object?> toJson() => {
@@ -109,6 +159,7 @@ class HistoryEntry {
         'brightness': brightness,
         'subtitleTrackId': subtitleTrackId,
         'audioTrackId': audioTrackId,
+        'externalSubPath': externalSubPath,
         'updatedAt': updatedAt,
       };
 
@@ -119,6 +170,7 @@ class HistoryEntry {
         brightness: (j['brightness'] as num?)?.toDouble(),
         subtitleTrackId: (j['subtitleTrackId'] as num?)?.toInt(),
         audioTrackId: (j['audioTrackId'] as num?)?.toInt(),
+        externalSubPath: j['externalSubPath'] as String?,
         updatedAt: (j['updatedAt'] as num?)?.toInt() ?? 0,
       );
 }
@@ -144,6 +196,7 @@ class MakuStore {
         if (decoded is Map<String, Object?>) {
           settings.applyJson(decoded);
           player.applyJson(decoded);
+          player.sub.applyJson(decoded);
         }
       }
     } catch (_) {}
@@ -165,7 +218,11 @@ class MakuStore {
     try {
       await MakuMpv.instance.storageSet(
         'settings',
-        jsonEncode({...settings.toJson(), ...player.toJson()}),
+        jsonEncode({
+          ...settings.toJson(),
+          ...player.toJson(),
+          ...player.sub.toJson(),
+        }),
       );
     } catch (_) {}
   }

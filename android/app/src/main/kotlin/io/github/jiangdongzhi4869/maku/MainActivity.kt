@@ -1,20 +1,27 @@
 package io.github.jiangdongzhi4869.maku
 
 import android.Manifest
+import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
 
     private var channel: MethodChannel? = null
     private var mpvEngine: MpvEngine? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingSubtitleResult: MethodChannel.Result? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("maku", MODE_PRIVATE) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -26,7 +33,6 @@ class MainActivity : FlutterActivity() {
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "maku/mpv")
         this.channel = channel
 
-        val mainHandler = Handler(Looper.getMainLooper())
         engine.onProperty = { name, value ->
             mainHandler.post { channel.invokeMethod("property", mapOf("name" to name, "value" to value)) }
         }
@@ -119,6 +125,7 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "listVideos" -> listVideos(result)
+                "pickSubtitle" -> pickSubtitle(result)
                 "storageGet" -> {
                     result.success(prefs.getString(call.argument<String>("key"), null))
                 }
@@ -166,7 +173,77 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /** System document picker for an external subtitle file; copies it into cacheDir/subs. */
+    private fun pickSubtitle(result: MethodChannel.Result) {
+        if (pendingSubtitleResult != null) {
+            result.error("busy", "A subtitle picker is already open", null)
+            return
+        }
+        pendingSubtitleResult = result
+        // The system picker is laid out for portrait; show it upright, then restore landscape.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // Open the picker directly in the Download folder when the provider supports it.
+            putExtra(
+                "android.provider.extra.INITIAL_URI",
+                Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload"),
+            )
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQUEST_SUBTITLE_PICK)
+        } catch (e: Exception) {
+            pendingSubtitleResult = null
+            result.error("pick_failed", e.message, null)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_SUBTITLE_PICK) return
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val result = pendingSubtitleResult
+        pendingSubtitleResult = null
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) {
+            result?.success(null)
+            return
+        }
+        Thread {
+            try {
+                val path = copySubtitleToCache(uri)
+                mainHandler.post { result?.success(path) }
+            } catch (e: Exception) {
+                mainHandler.post { result?.error("pick_failed", e.message, null) }
+            }
+        }.start()
+    }
+
+    private fun copySubtitleToCache(uri: Uri): String {
+        var name = "subtitle"
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) c.getString(idx)?.let { if (it.isNotBlank()) name = it }
+            }
+        }
+        name = name.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[/\\\\:*?\"<>|]"), "_")
+        if (name.isBlank()) name = "subtitle"
+        val dir = File(cacheDir, "subs").apply { mkdirs() }
+        val out = File(dir, name)
+        val input = contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("Cannot open selected file")
+        input.use { ins -> out.outputStream().use { outs -> ins.copyTo(outs) } }
+        return out.absolutePath
+    }
+
     companion object {
         private const val REQUEST_VIDEO_PERMISSION = 4201
+        private const val REQUEST_SUBTITLE_PICK = 4202
     }
 }

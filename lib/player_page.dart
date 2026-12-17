@@ -8,13 +8,16 @@ import 'mpv.dart';
 import 'store.dart';
 
 /// Playback page: an mpv surface (platform view), transport controls,
-/// gesture layer (tap / double tap / long press / horizontal & vertical drag)
-/// and audio / subtitle track selection.
+/// gesture layer (tap / double tap / long press / horizontal & vertical drag),
+/// track selection, subtitle styles and a same-folder playlist.
 class PlayerPage extends StatefulWidget {
-  const PlayerPage({super.key, required this.path, this.title});
+  const PlayerPage({super.key, required this.path, this.title, this.playlist});
 
   final String path;
   final String? title;
+
+  /// Same-folder videos; when null/empty a single-item playlist is built from [path].
+  final List<VideoItem>? playlist;
 
   @override
   State<PlayerPage> createState() => _PlayerPageState();
@@ -31,6 +34,14 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _fileLoaded = false;
   String? _error;
   List<Track> _tracks = const [];
+
+  // Playlist.
+  late final List<VideoItem> _playlist;
+  late int _index;
+  bool _autoNextScheduled = false;
+
+  /// Local path of the external subtitle file picked for the current video.
+  String? _externalSubPath;
 
   // Controls & OSD.
   bool _controlsVisible = true;
@@ -51,10 +62,34 @@ class _PlayerPageState extends State<PlayerPage> {
   double _doubleTapX = 0;
 
   PlayerSettings get _p => MakuStore.instance.player;
+  SubtitleSettings get _sub => _p.sub;
+
+  VideoItem get _current => _playlist[_index];
+  String get _currentPath => _current.path;
+  String get _currentTitle => _current.name;
 
   @override
   void initState() {
     super.initState();
+    final src = widget.playlist;
+    if (src != null && src.isNotEmpty) {
+      _playlist = src;
+      final i = src.indexWhere((v) => v.path == widget.path);
+      _index = i >= 0 ? i : 0;
+    } else {
+      final name = widget.title ?? widget.path.split('/').last;
+      _playlist = [
+        VideoItem(
+          path: widget.path,
+          name: name,
+          durationMs: 0,
+          sizeBytes: 0,
+          width: 0,
+          height: 0,
+        ),
+      ];
+      _index = 0;
+    }
     MakuMpv.channel.setMethodCallHandler(_onMpvCall);
     MakuMpv.instance.setKeepScreenOn(true);
     MakuMpv.instance.getBrightness().then((v) {
@@ -72,10 +107,30 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _start() async {
     try {
       await MakuMpv.instance.init();
+      await _applySubtitleStyle();
       await MakuMpv.instance.setProperty('sub-auto', _p.subtitleAutoLoad ? 'exact' : 'no');
-      await MakuMpv.instance.load(widget.path);
+      await MakuMpv.instance.load(_currentPath);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
+    }
+  }
+
+  /// Pushes the subtitle style settings to mpv's sub-* options.
+  Future<void> _applySubtitleStyle() async {
+    final s = _sub;
+    final props = <String, String>{
+      'sub-font': s.font,
+      'sub-font-size': '${s.fontSize}',
+      'sub-color': SubtitleSettings.mpvColor(s.textColor),
+      'sub-border-color': SubtitleSettings.mpvColor(s.outlineColor),
+      'sub-border-size': s.outlineSize.toStringAsFixed(2),
+      'sub-shadow-color': SubtitleSettings.mpvColor(0xFF000000, alphaScale: 0.6),
+      'sub-shadow-offset': s.shadowOffset.toStringAsFixed(2),
+      'sub-bold': s.bold ? 'yes' : 'no',
+      'sub-ass-override': s.assOverride ? 'force' : 'no',
+    };
+    for (final e in props.entries) {
+      await MakuMpv.instance.setProperty(e.key, e.value);
     }
   }
 
@@ -106,14 +161,19 @@ class _PlayerPageState extends State<PlayerPage> {
           _scheduleHide();
           return;
         }
+        if (name == 'eof-reached') {
+          setState(() {
+            if (value is bool) _eof = value;
+          });
+          if (value == true && _fileLoaded) _maybeAutoNext();
+          return;
+        }
         setState(() {
           switch (name) {
             case 'time-pos':
               if (value is num) _position = value.toDouble();
             case 'duration':
               if (value is num) _duration = value.toDouble();
-            case 'eof-reached':
-              if (value is bool) _eof = value;
             case 'speed':
               if (value is num) _speed = value.toDouble();
             case 'volume':
@@ -177,6 +237,51 @@ class _PlayerPageState extends State<PlayerPage> {
     });
   }
 
+  // ---- playlist ----
+
+  /// Called when the current file reaches EOF: advance to the next entry.
+  Future<void> _maybeAutoNext() async {
+    if (_autoNextScheduled) return;
+    if (_index + 1 >= _playlist.length) return;
+    _autoNextScheduled = true;
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    if (!mounted) {
+      _autoNextScheduled = false;
+      return;
+    }
+    if (_eof && _fileLoaded) {
+      await _playIndex(_index + 1);
+    }
+    _autoNextScheduled = false;
+  }
+
+  Future<void> _playIndex(int i) async {
+    if (i < 0 || i >= _playlist.length) return;
+    if (i == _index && _fileLoaded) return;
+    _saveState();
+    _hideTimer?.cancel();
+    _osdTimer?.cancel();
+    setState(() {
+      _index = i;
+      _fileLoaded = false;
+      _eof = false;
+      _position = 0;
+      _duration = 0;
+      _tracks = const [];
+      _dragSeeking = false;
+      _osd = null;
+      _externalSubPath = null;
+      _controlsVisible = true;
+    });
+    try {
+      await MakuMpv.instance.load(_currentPath);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+      return;
+    }
+    if (mounted) _showOsd('${_index + 1}/${_playlist.length}  $_currentTitle');
+  }
+
   // ---- playback history ----
 
   int? _selectedTrackId(String type) {
@@ -188,25 +293,35 @@ class _PlayerPageState extends State<PlayerPage> {
 
   void _saveState() {
     if (!_fileLoaded || _duration <= 0) return;
+    Track? selectedSub;
+    for (final t in _tracks) {
+      if (t.type == 'sub' && t.selected) {
+        selectedSub = t;
+        break;
+      }
+    }
+    final ext = (selectedSub != null && selectedSub.external) ? _externalSubPath : null;
     MakuStore.instance.saveHistory(
-      widget.path,
+      _currentPath,
       HistoryEntry(
         position: _position,
         volume: _volume,
         speed: _speed,
         brightness: _brightness,
-        subtitleTrackId: _selectedTrackId('sub'),
+        subtitleTrackId: selectedSub?.id,
         audioTrackId: _selectedTrackId('audio'),
+        externalSubPath: ext,
       ),
     );
   }
 
   Future<void> _restoreState() async {
-    final entry = MakuStore.instance.history[widget.path];
+    final path = _currentPath;
+    final entry = MakuStore.instance.history[path];
     if (entry == null) return;
     final s = MakuStore.instance.settings;
     await Future<void>.delayed(const Duration(milliseconds: 400));
-    if (!mounted) return;
+    if (!mounted || _currentPath != path) return;
     if (s.restorePosition &&
         entry.position > 1 &&
         (_duration <= 0 || entry.position < _duration - 5)) {
@@ -224,8 +339,15 @@ class _PlayerPageState extends State<PlayerPage> {
       _brightness = entry.brightness!.clamp(0.01, 1.0);
       await MakuMpv.instance.setBrightness(_brightness);
     }
+    if (entry.externalSubPath != null && entry.externalSubPath!.isNotEmpty) {
+      _externalSubPath = entry.externalSubPath;
+      try {
+        await MakuMpv.instance.command(['sub-add', entry.externalSubPath!, 'select']);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      } catch (_) {}
+    }
     final tracks = await MakuMpv.instance.getTracks();
-    if (!mounted) return;
+    if (!mounted || _currentPath != path) return;
     setState(() => _tracks = tracks);
     if (s.restoreSubtitleTrack &&
         entry.subtitleTrackId != null &&
@@ -322,13 +444,28 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
-  // ---- track & speed sheets ----
+  // ---- track, subtitle, speed & playlist sheets ----
 
   Future<void> _setTrack(String prop, String value) async {
     await MakuMpv.instance.setProperty(prop, value);
     await Future<void>.delayed(const Duration(milliseconds: 300));
     await _refreshTracks();
     _saveState();
+  }
+
+  Future<void> _addSubtitleFile() async {
+    try {
+      final path = await MakuMpv.instance.pickSubtitle();
+      if (path == null || path.isEmpty) return;
+      _externalSubPath = path;
+      await MakuMpv.instance.command(['sub-add', path, 'select']);
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await _refreshTracks();
+      _saveState();
+      if (mounted) _showOsd('已加载字幕 ${path.split('/').last}');
+    } catch (e) {
+      if (mounted) _showOsd('加载字幕失败：$e');
+    }
   }
 
   Future<void> _showTrackSheet({required bool subtitle}) async {
@@ -338,17 +475,31 @@ class _PlayerPageState extends State<PlayerPage> {
     final anySelected = tracks.any((t) => t.selected);
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                subtitle ? '字幕轨道' : '音频轨道',
-                style: Theme.of(ctx).textTheme.titleMedium,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.9),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  subtitle ? '字幕轨道' : '音频轨道',
+                  style: Theme.of(ctx).textTheme.titleMedium,
+                ),
               ),
-            ),
+            if (subtitle)
+              ListTile(
+                leading: const Icon(Icons.folder_open_outlined),
+                title: const Text('打开字幕文件…'),
+                subtitle: const Text('从存储中选择 .srt / .ass / .ssa / .vtt'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _addSubtitleFile();
+                },
+              ),
+            const Divider(height: 1),
             ListTile(
               leading: Icon(anySelected ? Icons.radio_button_unchecked : Icons.radio_button_checked),
               title: const Text('关闭'),
@@ -367,7 +518,8 @@ class _PlayerPageState extends State<PlayerPage> {
                   _setTrack(prop, '${t.id}');
                 },
               ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -377,31 +529,72 @@ class _PlayerPageState extends State<PlayerPage> {
     const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            const Padding(padding: EdgeInsets.all(16), child: Text('播放倍速')),
-            for (final s in speeds)
-              ListTile(
-                leading: Icon((s - _speed).abs() < 0.001
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_unchecked),
-                title: Text('${s}x'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  MakuMpv.instance.setProperty('speed', '$s');
-                },
-              ),
-          ],
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.9),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const Padding(padding: EdgeInsets.all(16), child: Text('播放倍速')),
+              for (final s in speeds)
+                ListTile(
+                  leading: Icon((s - _speed).abs() < 0.001
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked),
+                  title: Text('${s}x'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    MakuMpv.instance.setProperty('speed', '$s');
+                  },
+                ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _barButton(IconData icon, String tooltip, VoidCallback onPressed) {
+  Future<void> _showPlaylistSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.9),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  '播放列表（${_playlist.length}）',
+                  style: Theme.of(ctx).textTheme.titleMedium,
+                ),
+              ),
+              for (var i = 0; i < _playlist.length; i++)
+                ListTile(
+                  selected: i == _index,
+                  leading: Icon(i == _index ? Icons.play_arrow : Icons.video_file_outlined),
+                  title: Text(_playlist[i].name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  subtitle: _playlist[i].durationMs > 0
+                      ? Text(formatDuration(Duration(milliseconds: _playlist[i].durationMs)))
+                      : null,
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    if (i != _index) _playIndex(i);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _barButton(IconData icon, String tooltip, VoidCallback? onPressed) {
     return IconButton(
-      icon: Icon(icon, color: Colors.white),
+      icon: Icon(icon, color: onPressed == null ? Colors.white38 : Colors.white),
       tooltip: tooltip,
       onPressed: onPressed,
     );
@@ -445,15 +638,21 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
           if (_osd != null)
             Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.6),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  _osd!,
-                  style: const TextStyle(color: Colors.white, fontSize: 22),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.6),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.6),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    _osd!,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 22),
+                  ),
                 ),
               ),
             ),
@@ -472,12 +671,20 @@ class _PlayerPageState extends State<PlayerPage> {
                     ),
                     Expanded(
                       child: Text(
-                        widget.title ?? '',
+                        _currentTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: Colors.white, fontSize: 16),
                       ),
                     ),
+                    if (_playlist.length > 1)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 16),
+                        child: Text(
+                          '${_index + 1}/${_playlist.length}',
+                          style: const TextStyle(color: Colors.white70, fontSize: 14),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -502,7 +709,15 @@ class _PlayerPageState extends State<PlayerPage> {
                               _eof ? Icons.replay : (_paused ? Icons.play_arrow : Icons.pause),
                               color: Colors.white,
                             ),
-                            onPressed: () => MakuMpv.instance.setPause(!_paused),
+                            onPressed: () {
+                              if (_eof) {
+                                MakuMpv.instance.seek(0);
+                                MakuMpv.instance.setPause(false);
+                              } else {
+                                MakuMpv.instance.setPause(!_paused);
+                              }
+                              _scheduleHide();
+                            },
                           ),
                           Text(
                             formatDuration(Duration(milliseconds: (shownPos * 1000).round())),
@@ -531,6 +746,17 @@ class _PlayerPageState extends State<PlayerPage> {
                       Row(
                         children: [
                           const Spacer(),
+                          _barButton(Icons.playlist_play, '播放列表', _showPlaylistSheet),
+                          _barButton(
+                            Icons.skip_previous,
+                            '上一个',
+                            _index > 0 ? () => _playIndex(_index - 1) : null,
+                          ),
+                          _barButton(
+                            Icons.skip_next,
+                            '下一个',
+                            _index + 1 < _playlist.length ? () => _playIndex(_index + 1) : null,
+                          ),
                           _barButton(Icons.navigate_before, '上一帧',
                               () => MakuMpv.instance.command(['frame-back-step'])),
                           _barButton(Icons.navigate_next, '下一帧',

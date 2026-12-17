@@ -116,6 +116,10 @@ class MakuMpv {
 
   Future<void> release() => channel.invokeMethod<void>('release');
 
+  /// Opens the system document picker and copies the chosen subtitle file to
+  /// the app cache. Returns the local path, or null if the user cancelled.
+  Future<String?> pickSubtitle() => channel.invokeMethod<String>('pickSubtitle');
+
   Future<List<VideoItem>> listVideos() async {
     final raw = await channel.invokeMethod<List<Object?>>('listVideos');
     return (raw ?? const <Object?>[])
