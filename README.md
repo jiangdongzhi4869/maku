@@ -35,6 +35,9 @@ flutter pub get
 flutter build apk --debug        # or: flutter build apk --release
 ```
 
+The APK is built for **arm64-v8a only** (`abiFilters` in `android/app/build.gradle.kts`); the libmpv
+AAR's other ABIs (armeabi-v7a / x86 / x86_64) are excluded on purpose.
+
 The native player engine comes from Maven Central as `io.github.midasvo:libmpv:1.5.1`
 (AAR, arm64-v8a / armeabi-v7a / x86 / x86_64).
 
