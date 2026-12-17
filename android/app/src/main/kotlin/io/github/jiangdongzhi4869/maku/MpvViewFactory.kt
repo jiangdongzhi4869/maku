@@ -1,6 +1,7 @@
 package io.github.jiangdongzhi4869.maku
 
 import android.content.Context
+import android.util.Log
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
@@ -31,10 +32,15 @@ private class MpvPlatformView(context: Context, private val engine: MpvEngine) :
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
+        Log.i("maku", "surfaceCreated view=${surfaceView.width}x${surfaceView.height}")
         engine.attachSurface(holder.surface)
+        engine.setSurfaceSize(surfaceView.width, surfaceView.height)
     }
 
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        Log.i("maku", "surfaceChanged ${width}x${height}")
+        engine.setSurfaceSize(width, height)
+    }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         engine.detachSurface()

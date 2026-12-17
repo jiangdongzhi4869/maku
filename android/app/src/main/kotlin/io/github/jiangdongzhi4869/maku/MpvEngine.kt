@@ -1,6 +1,7 @@
 package io.github.jiangdongzhi4869.maku
 
 import android.content.Context
+import android.util.Log
 import android.view.Surface
 import dev.jdtech.mpv.MPVLib
 import dev.jdtech.mpv.getPropertyNode
@@ -109,11 +110,18 @@ class MpvEngine(private val context: Context) {
     }
 
     fun command(args: List<String>) {
-        mpv?.command(args.toTypedArray())
+        val lib = mpv ?: return
+        val rc = lib.commandWithResult(args.toTypedArray())
+        Log.i("maku", "command $args -> $rc")
     }
 
     fun setProperty(name: String, value: String) {
         mpv?.setPropertyString(name, value)
+    }
+
+    /** Tells mpv the current surface size (pixels); required for correct scaling and OSD/subtitle layout. */
+    fun setSurfaceSize(width: Int, height: Int) {
+        if (width > 0 && height > 0) mpv?.setPropertyString("android-surface-size", "${width}x${height}")
     }
 
     /** Current track list (audio / video / sub) as plain maps for Flutter. */
