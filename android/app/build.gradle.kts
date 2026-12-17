@@ -29,6 +29,12 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        ndk {
+            // Target device only (Redmi K80 is arm64-v8a); the libmpv AAR also ships armeabi-v7a / x86 / x86_64
+            abiFilters.clear()
+            abiFilters.add("arm64-v8a")
+        }
     }
 
     buildTypes {
