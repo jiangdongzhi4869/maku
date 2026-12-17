@@ -83,6 +83,36 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(null)
                 }
+                "setBrightness" -> {
+                    val value = call.argument<Double>("value") ?: 1.0
+                    runOnUiThread {
+                        val lp = window.attributes
+                        lp.screenBrightness = value.toFloat().coerceIn(0.01f, 1f)
+                        window.attributes = lp
+                    }
+                    result.success(null)
+                }
+                "resetBrightness" -> {
+                    runOnUiThread {
+                        val lp = window.attributes
+                        lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                        window.attributes = lp
+                    }
+                    result.success(null)
+                }
+                "getBrightness" -> {
+                    val current = window.attributes.screenBrightness
+                    val value = if (current >= 0f) {
+                        current.toDouble()
+                    } else {
+                        android.provider.Settings.System.getInt(
+                            contentResolver,
+                            android.provider.Settings.System.SCREEN_BRIGHTNESS,
+                            128,
+                        ) / 255.0
+                    }
+                    result.success(value)
+                }
                 "release" -> {
                     engine.release()
                     result.success(null)

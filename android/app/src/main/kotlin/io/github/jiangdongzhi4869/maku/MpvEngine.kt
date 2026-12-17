@@ -66,6 +66,7 @@ class MpvEngine(private val context: Context) {
         lib.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
         lib.observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
         lib.observeProperty("speed", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
+        lib.observeProperty("volume", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
         lib.observeProperty("media-title", MPVLib.MpvFormat.MPV_FORMAT_STRING)
         lib.observeProperty("track-list", MPVLib.MpvFormat.MPV_FORMAT_NONE)
 

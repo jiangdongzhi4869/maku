@@ -100,6 +100,14 @@ class MakuMpv {
   Future<void> setKeepScreenOn(bool on) =>
       channel.invokeMethod<void>('setKeepScreenOn', {'on': on});
 
+  Future<void> setBrightness(double value) =>
+      channel.invokeMethod<void>('setBrightness', {'value': value});
+
+  Future<void> resetBrightness() => channel.invokeMethod<void>('resetBrightness');
+
+  Future<double> getBrightness() async =>
+      (await channel.invokeMethod<double>('getBrightness')) ?? 0.5;
+
   Future<void> release() => channel.invokeMethod<void>('release');
 
   Future<List<VideoItem>> listVideos() async {
