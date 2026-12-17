@@ -15,6 +15,7 @@ class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var mpvEngine: MpvEngine? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private val prefs by lazy { getSharedPreferences("maku", MODE_PRIVATE) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -118,6 +119,15 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "listVideos" -> listVideos(result)
+                "storageGet" -> {
+                    result.success(prefs.getString(call.argument<String>("key"), null))
+                }
+                "storageSet" -> {
+                    prefs.edit()
+                        .putString(call.argument<String>("key"), call.argument<String>("value"))
+                        .apply()
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }

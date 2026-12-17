@@ -108,6 +108,12 @@ class MakuMpv {
   Future<double> getBrightness() async =>
       (await channel.invokeMethod<double>('getBrightness')) ?? 0.5;
 
+  Future<String?> storageGet(String key) =>
+      channel.invokeMethod<String>('storageGet', {'key': key});
+
+  Future<void> storageSet(String key, String value) =>
+      channel.invokeMethod<void>('storageSet', {'key': key, 'value': value});
+
   Future<void> release() => channel.invokeMethod<void>('release');
 
   Future<List<VideoItem>> listVideos() async {

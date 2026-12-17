@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'format.dart';
 import 'mpv.dart';
+import 'store.dart';
 
 /// Playback page: an mpv surface (platform view), transport controls,
 /// gesture layer (tap / double tap / long press / horizontal & vertical drag)
@@ -46,6 +47,7 @@ class _PlayerPageState extends State<PlayerPage> {
   double _brightness = 0.5;
   double _speedBeforeLongPress = 1.0;
   bool _boosting = false;
+  Timer? _saveTimer;
 
   @override
   void initState() {
@@ -60,6 +62,7 @@ class _PlayerPageState extends State<PlayerPage> {
       DeviceOrientation.landscapeRight,
     ]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) => _saveState());
     _start();
   }
 
@@ -117,6 +120,7 @@ class _PlayerPageState extends State<PlayerPage> {
         setState(() => _fileLoaded = true);
         _refreshTracks();
         _scheduleHide();
+        _restoreState();
       case 'endFile':
         setState(() => _fileLoaded = false);
     }
@@ -124,6 +128,8 @@ class _PlayerPageState extends State<PlayerPage> {
 
   @override
   void dispose() {
+    _saveTimer?.cancel();
+    _saveState();
     _hideTimer?.cancel();
     _osdTimer?.cancel();
     MakuMpv.channel.setMethodCallHandler(null);
@@ -165,6 +171,69 @@ class _PlayerPageState extends State<PlayerPage> {
     _osdTimer = Timer(const Duration(milliseconds: 1400), () {
       if (mounted) setState(() => _osd = null);
     });
+  }
+
+  // ---- playback history ----
+
+  int? _selectedTrackId(String type) {
+    for (final t in _tracks) {
+      if (t.type == type && t.selected) return t.id;
+    }
+    return null;
+  }
+
+  void _saveState() {
+    if (!_fileLoaded || _duration <= 0) return;
+    MakuStore.instance.saveHistory(
+      widget.path,
+      HistoryEntry(
+        position: _position,
+        volume: _volume,
+        speed: _speed,
+        brightness: _brightness,
+        subtitleTrackId: _selectedTrackId('sub'),
+        audioTrackId: _selectedTrackId('audio'),
+      ),
+    );
+  }
+
+  Future<void> _restoreState() async {
+    final entry = MakuStore.instance.history[widget.path];
+    if (entry == null) return;
+    final s = MakuStore.instance.settings;
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    if (!mounted) return;
+    if (s.restorePosition &&
+        entry.position > 1 &&
+        (_duration <= 0 || entry.position < _duration - 5)) {
+      _position = entry.position;
+      await MakuMpv.instance.seek(entry.position);
+      _showOsd('恢复进度 ${formatDuration(Duration(milliseconds: (entry.position * 1000).round()))}');
+    }
+    if (s.restoreVolume && entry.volume != null) {
+      await MakuMpv.instance.setProperty('volume', entry.volume!.toStringAsFixed(1));
+    }
+    if (s.restoreSpeed && entry.speed != null && entry.speed! > 0) {
+      await MakuMpv.instance.setProperty('speed', entry.speed!.toStringAsFixed(2));
+    }
+    if (s.restoreBrightness && entry.brightness != null) {
+      _brightness = entry.brightness!.clamp(0.01, 1.0);
+      await MakuMpv.instance.setBrightness(_brightness);
+    }
+    final tracks = await MakuMpv.instance.getTracks();
+    if (!mounted) return;
+    setState(() => _tracks = tracks);
+    if (s.restoreSubtitleTrack &&
+        entry.subtitleTrackId != null &&
+        tracks.any((t) => t.type == 'sub' && t.id == entry.subtitleTrackId)) {
+      await MakuMpv.instance.setProperty('sid', '${entry.subtitleTrackId}');
+    }
+    if (s.restoreAudioTrack &&
+        entry.audioTrackId != null &&
+        tracks.any((t) => t.type == 'audio' && t.id == entry.audioTrackId)) {
+      await MakuMpv.instance.setProperty('aid', '${entry.audioTrackId}');
+    }
+    await _refreshTracks();
   }
 
   // ---- gestures ----
@@ -238,6 +307,7 @@ class _PlayerPageState extends State<PlayerPage> {
     await MakuMpv.instance.setProperty(prop, value);
     await Future<void>.delayed(const Duration(milliseconds: 300));
     await _refreshTracks();
+    _saveState();
   }
 
   Future<void> _showTrackSheet({required bool subtitle}) async {

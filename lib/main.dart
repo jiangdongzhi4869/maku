@@ -3,9 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import 'format.dart';
 import 'mpv.dart';
 import 'player_page.dart';
+import 'settings_page.dart';
+import 'store.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await MakuStore.instance.load();
   runApp(const MakuApp());
 }
 
@@ -70,7 +73,14 @@ class _HomePageState extends State<HomePage> {
           IconButton(
             onPressed: _refresh,
             icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
+            tooltip: '刷新',
+          ),
+          IconButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
+            ),
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: '设置',
           ),
         ],
       ),
@@ -99,19 +109,24 @@ class _HomePageState extends State<HomePage> {
       separatorBuilder: (context, index) => const Divider(height: 1),
       itemBuilder: (context, index) {
         final v = videos[index];
+        final entry = MakuStore.instance.history[v.path];
+        final watched = entry != null && entry.position > 1
+            ? ' · 看到 ${formatDuration(Duration(milliseconds: (entry.position * 1000).round()))}'
+            : '';
         return ListTile(
           leading: const Icon(Icons.movie_outlined),
           title: Text(v.name, maxLines: 2, overflow: TextOverflow.ellipsis),
           subtitle: Text(
             '${formatDuration(Duration(milliseconds: v.durationMs))} · '
-            '${formatBytes(v.sizeBytes)} · ${v.width}x${v.height}',
+            '${formatBytes(v.sizeBytes)} · ${v.width}x${v.height}$watched',
           ),
-          onTap: () {
-            Navigator.of(context).push(
+          onTap: () async {
+            await Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => PlayerPage(path: v.path, title: v.name),
               ),
             );
+            if (mounted) setState(() {});
           },
         );
       },
