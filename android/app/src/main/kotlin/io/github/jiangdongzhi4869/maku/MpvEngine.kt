@@ -37,6 +37,18 @@ class MpvEngine(private val context: Context) {
         lib.setOptionString("force-window", "yes")
         lib.setOptionString("osc", "no")
         lib.setOptionString("terminal", "no")
+        lib.setOptionString("ytdl", "no")
+        // libcurl in this build uses mbedTLS, which does not pick up Android's
+        // system trust store, so HTTPS downloads fail certificate verification.
+        // Hand mpv a PEM bundle built from the system CA certificates instead.
+        runCatching {
+            val ca = prepareCaBundle()
+            if (ca != null) {
+                lib.setOptionString("tls-ca-file", ca.absolutePath)
+            } else {
+                lib.setOptionString("tls-verify", "no")
+            }
+        }
         // Bundled MiSans fonts (MiSans Font Intellectual Property License Agreement, Xiaomi).
         runCatching {
             lib.setOptionString("sub-fonts-dir", prepareSubtitleFonts().absolutePath)
@@ -90,6 +102,41 @@ class MpvEngine(private val context: Context) {
         mpv = lib
         surface?.let { lib.attachSurface(it) }
         if (surface != null) pendingPath?.let { startLoad(it) }
+    }
+
+    /**
+     * Builds a single PEM CA bundle from Android's system trust store
+     * (`/apex/com.android.conscrypt/cacerts` on Android 14+, falling back to
+     * `/system/etc/security/cacerts`). Returns null when no certificates could
+     * be read.
+     */
+    private fun prepareCaBundle(): File? {
+        val out = File(context.filesDir, "cacerts.pem")
+        if (out.exists() && out.length() > 1024) return out
+        val dirs = listOf(
+            File("/apex/com.android.conscrypt/cacerts"),
+            File("/system/etc/security/cacerts"),
+        )
+        val sb = StringBuilder()
+        var count = 0
+        for (dir in dirs) {
+            val files = dir.listFiles() ?: continue
+            if (files.isEmpty()) continue
+            for (f in files) {
+                try {
+                    val text = f.readText()
+                    if (text.contains("BEGIN CERTIFICATE")) {
+                        sb.append(text.trimEnd()).append('\n')
+                        count++
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            if (count > 0) break
+        }
+        if (count == 0) return null
+        out.writeText(sb.toString())
+        return out
     }
 
     /**
@@ -205,7 +252,12 @@ class MpvEngine(private val context: Context) {
     /** Decoded video size + container rotation metadata (null until a video frame is decoded). */
     fun getVideoInfo(): Map<String, Any?>? {
         val lib = mpv ?: return null
-        val params = lib.getPropertyNode("video-params")
+        // getPropertyNode throws ("property unavailable") until a video is decoded.
+        val params = try {
+            lib.getPropertyNode("video-params")
+        } catch (_: Exception) {
+            return null
+        } ?: return null
         val w = params["w"]?.long ?: 0L
         val h = params["h"]?.long ?: 0L
         if (w <= 0L || h <= 0L) return null

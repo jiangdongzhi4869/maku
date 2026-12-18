@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'format.dart';
 import 'history_page.dart';
 import 'mpv.dart';
+import 'network_page.dart';
 import 'player_page.dart';
 import 'settings_page.dart';
 import 'store.dart';
@@ -262,6 +263,16 @@ class _HomePageState extends State<HomePage> {
                   onPressed: () async {
                     await Navigator.of(context).push(
                       MaterialPageRoute<void>(builder: (_) => const HistoryPage()),
+                    );
+                    if (mounted) setState(() {});
+                  },
+                ),
+                IconButton(
+                  tooltip: '网络与链接',
+                  icon: const Icon(Icons.lan_outlined),
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => const NetworkPage()),
                     );
                     if (mounted) setState(() {});
                   },

@@ -44,6 +44,11 @@ class _PlayerPageState extends State<PlayerPage> {
   late int _index;
   bool _autoNextScheduled = false;
 
+  // Entries that failed to open (dead IPTV channels / broken links); they are
+  // skipped automatically until one plays, or an error is shown if all fail.
+  final Set<int> _failedIndices = {};
+  Timer? _skipFailedTimer;
+
   /// Local path of the external subtitle file picked for the current video.
   String? _externalSubPath;
 
@@ -73,6 +78,11 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _upsideDown = false;
   bool _mirrored = false;
   bool _videoPortrait = false;
+  int _videoDw = 0;
+  int _videoDh = 0;
+  bool _started = false;
+  bool _orientationKnown = true;
+  Timer? _startFallbackTimer;
 
   PlayerSettings get _p => MakuStore.instance.player;
   SubtitleSettings get _sub => _p.sub;
@@ -103,17 +113,25 @@ class _PlayerPageState extends State<PlayerPage> {
       ];
       _index = 0;
     }
-    _videoPortrait = _current.width > 0 && _current.height > _current.width;
+    // Local files know their orientation up front; URL streams are checked
+    // once mpv reports the video size (screen orientation stays as-is until then).
+    _orientationKnown = _current.width > 0 && _current.height > 0;
+    _videoPortrait = _orientationKnown && _current.height > _current.width;
     playerUpsideDown.value = false;
     MakuMpv.channel.setMethodCallHandler(_onMpvCall);
     MakuMpv.instance.setKeepScreenOn(true);
     MakuMpv.instance.getBrightness().then((v) {
       if (mounted) _brightness = v.clamp(0.01, 1.0);
     }).catchError((_) {});
-    _applyOrientation(_videoPortrait);
+    if (_orientationKnown) _applyOrientation(_videoPortrait);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) => _saveState());
-    _start();
+    // _start() is triggered from build() once the screen has the video's
+    // orientation: creating the video surface while the activity is rotating
+    // can crash the app. Fall back to starting anyway after a short wait.
+    _startFallbackTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted && !_started) setState(() => _orientationKnown = false);
+    });
   }
 
   /// Landscape videos play in landscape; portrait videos play in portrait.
@@ -123,6 +141,15 @@ class _PlayerPageState extends State<PlayerPage> {
           ? const [DeviceOrientation.portraitUp]
           : const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight],
     );
+  }
+
+  /// Rotates the activity only when the screen orientation differs from what
+  /// the current video needs.
+  void _applyOrientationIfNeeded() {
+    if (!_orientationKnown) return;
+    final size = MediaQuery.sizeOf(context);
+    final uiPortrait = size.height > size.width;
+    if (uiPortrait != _videoPortrait) _applyOrientation(_videoPortrait);
   }
 
   Future<void> _start() async {
@@ -203,13 +230,22 @@ class _PlayerPageState extends State<PlayerPage> {
           }
         });
       case 'fileLoaded':
-        setState(() => _fileLoaded = true);
+        _failedIndices.clear();
+        setState(() {
+          _fileLoaded = true;
+          _error = null;
+        });
         _refreshTracks();
         _refreshVideoInfo();
         _scheduleHide();
         _restoreState();
       case 'endFile':
+        final args = call.arguments as Map<Object?, Object?>?;
+        final reason = args?['reason'] as int? ?? 0;
+        final error = args?['error'] as int? ?? 0;
         setState(() => _fileLoaded = false);
+        // MPV_END_FILE_REASON_ERROR == 4.
+        if (reason == 4 || error != 0) _onLoadFailed();
       case 'pipChanged':
         final args = call.arguments as Map<Object?, Object?>?;
         final inPip = args?['inPip'] == true;
@@ -232,6 +268,8 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void dispose() {
     _saveTimer?.cancel();
+    _startFallbackTimer?.cancel();
+    _skipFailedTimer?.cancel();
     _saveState();
     _hideTimer?.cancel();
     _osdTimer?.cancel();
@@ -301,15 +339,43 @@ class _PlayerPageState extends State<PlayerPage> {
     _autoNextScheduled = false;
   }
 
+  /// Called when mpv reports the current entry could not be opened. Advances
+  /// to the next entry that has not failed yet, or shows an error when every
+  /// entry in the playlist has failed.
+  void _onLoadFailed() {
+    _failedIndices.add(_index);
+    final total = _playlist.length;
+    var next = -1;
+    for (var j = _index + 1; j < total; j++) {
+      if (!_failedIndices.contains(j)) {
+        next = j;
+        break;
+      }
+    }
+    if (next < 0) {
+      setState(() => _error = '无法播放：$_currentTitle');
+      return;
+    }
+    final from = _index;
+    final target = next;
+    _skipFailedTimer?.cancel();
+    _skipFailedTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted && _index == from && !_fileLoaded) _playIndex(target);
+    });
+    _showOsd('无法播放：$_currentTitle');
+  }
+
   Future<void> _playIndex(int i) async {
     if (i < 0 || i >= _playlist.length) return;
     if (i == _index && _fileLoaded) return;
     _saveState();
     _hideTimer?.cancel();
     _osdTimer?.cancel();
+    _skipFailedTimer?.cancel();
     setState(() {
       _index = i;
       _fileLoaded = false;
+      _error = null;
       _eof = false;
       _position = 0;
       _duration = 0;
@@ -321,11 +387,14 @@ class _PlayerPageState extends State<PlayerPage> {
       _audioDelay = 0;
       _upsideDown = false;
       _mirrored = false;
-      _videoPortrait = _current.width > 0 && _current.height > _current.width;
+      _orientationKnown = _current.width > 0 && _current.height > 0;
+      _videoPortrait = _orientationKnown && _current.height > _current.width;
+      _videoDw = 0;
+      _videoDh = 0;
       _controlsVisible = true;
     });
     playerUpsideDown.value = false;
-    _applyOrientation(_videoPortrait);
+    _applyOrientationIfNeeded();
     try {
       await MakuMpv.instance.setProperty('sub-delay', '0.00');
       await MakuMpv.instance.setProperty('audio-delay', '0.00');
@@ -347,7 +416,11 @@ class _PlayerPageState extends State<PlayerPage> {
     return null;
   }
 
+  /// Network URLs / streams are not written to playback history.
+  bool get _isNetworkPath => _currentPath.contains('://');
+
   void _saveState() {
+    if (_isNetworkPath) return;
     if (!_fileLoaded || _duration <= 0) return;
     Track? selectedSub;
     for (final t in _tracks) {
@@ -374,6 +447,7 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Future<void> _restoreState() async {
+    if (_isNetworkPath) return;
     final path = _currentPath;
     final entry = MakuStore.instance.history[path];
     if (entry == null) return;
@@ -661,8 +735,8 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Future<void> _enterPip() async {
-    final w = _current.width > 0 ? _current.width : 16;
-    final h = _current.height > 0 ? _current.height : 9;
+    final w = _videoDw > 0 ? _videoDw : (_current.width > 0 ? _current.width : 16);
+    final h = _videoDh > 0 ? _videoDh : (_current.height > 0 ? _current.height : 9);
     try {
       final ok = await MakuMpv.instance.enterPip(width: w, height: h);
       if (!ok && mounted) _showOsd('无法进入画中画');
@@ -711,8 +785,13 @@ class _PlayerPageState extends State<PlayerPage> {
           final swap = ((meta + 45) ~/ 90).isOdd; // 90° / 270° swaps width & height
           final dw = swap ? info.height : info.width;
           final dh = swap ? info.width : info.height;
-          setState(() => _videoPortrait = dh > dw);
-          _applyOrientation(_videoPortrait);
+          setState(() {
+            _videoDw = dw;
+            _videoDh = dh;
+            _orientationKnown = true;
+            _videoPortrait = dh > dw;
+          });
+          _applyOrientationIfNeeded();
           return;
         }
       } catch (_) {}
@@ -914,10 +993,21 @@ class _PlayerPageState extends State<PlayerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final max = _duration > 0 ? _duration : 1.0;
-    final shownPos = _dragSeeking ? _dragValue : _position.clamp(0.0, max);
     final screen = MediaQuery.sizeOf(context);
     final portraitUi = screen.height > screen.width;
+    if (_orientationKnown && portraitUi != _videoPortrait) {
+      // Wait for the activity to finish rotating before creating the video
+      // surface: resizing the platform view mid-rotation can crash.
+      return const Scaffold(backgroundColor: Colors.black, body: SizedBox.expand());
+    }
+    if (!_started) {
+      _started = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _start();
+      });
+    }
+    final max = _duration > 0 ? _duration : 1.0;
+    final shownPos = _dragSeeking ? _dragValue : _position.clamp(0.0, max);
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(

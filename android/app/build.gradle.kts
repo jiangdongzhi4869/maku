@@ -59,4 +59,6 @@ flutter {
 dependencies {
     // libmpv (mpv 0.42 + FFmpeg 9.1 + libplacebo, 16 KB page aligned), GPL-3.0-or-later
     implementation("io.github.midasvo:libmpv:1.5.1")
+    // SMB2/3 client used by the SMB browser (libmpv in this build has no smb:// support), LGPL-2.1
+    implementation("org.codelibs:jcifs:2.1.39")
 }

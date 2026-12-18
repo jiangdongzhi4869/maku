@@ -1,0 +1,349 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'format.dart';
+import 'iptv_page.dart';
+import 'mpv.dart';
+import 'net_browser_page.dart';
+import 'player_page.dart';
+import 'store.dart';
+
+const Map<String, String> _kTypeLabels = {
+  'iptv': 'IPTV 链接',
+  'webdav': 'WebDAV',
+  'ftp': 'FTP',
+  'smb': 'SMB',
+};
+
+const Map<String, String> _kUrlHints = {
+  'iptv': 'http://example.com/iptv.m3u',
+  'webdav': 'http://192.168.1.10:5244/dav',
+  'ftp': 'ftp://192.168.1.10:21/',
+  'smb': 'smb://192.168.1.10/share',
+};
+
+IconData _typeIcon(String type) {
+  switch (type) {
+    case 'iptv':
+      return Icons.live_tv_outlined;
+    case 'webdav':
+      return Icons.cloud_outlined;
+    case 'ftp':
+      return Icons.dns_outlined;
+    case 'smb':
+      return Icons.lan_outlined;
+    default:
+      return Icons.public;
+  }
+}
+
+/// Network & links page: direct link playback, plus saved IPTV / WebDAV /
+/// FTP / SMB sources.
+class NetworkPage extends StatefulWidget {
+  const NetworkPage({super.key});
+
+  @override
+  State<NetworkPage> createState() => _NetworkPageState();
+}
+
+class _NetworkPageState extends State<NetworkPage> {
+  final TextEditingController _linkCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _linkCtrl.dispose();
+    super.dispose();
+  }
+
+  void _snack(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  /// Tapping the link field pulls the clipboard text (e.g. a copied video
+  /// link) into it automatically; the paste icon always pastes.
+  Future<void> _pasteFromClipboard({bool force = false}) async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = data?.text?.trim() ?? '';
+      if (text.isEmpty) return;
+      final current = _linkCtrl.text.trim();
+      if (!force) {
+        if (current == text) return;
+        // Keep an already-entered link; only auto-fill an empty / non-URL field.
+        if (current.isNotEmpty && current.contains('://')) return;
+      }
+      _linkCtrl.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    } catch (_) {}
+  }
+
+  /// Plays a direct video link (http/https/rtsp/rtmp/ftp/... URL).
+  Future<void> _playLink() async {
+    final url = _linkCtrl.text.trim();
+    if (url.isEmpty || !url.contains('://')) {
+      _snack('请输入完整的视频链接（含 http:// 等前缀）');
+      return;
+    }
+    final title = urlDisplayName(url);
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PlayerPage(
+          path: url,
+          title: title,
+          playlist: [
+            VideoItem(
+              path: url,
+              name: title,
+              durationMs: 0,
+              sizeBytes: 0,
+              width: 0,
+              height: 0,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSource(NetworkSource s) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => s.type == 'iptv'
+            ? IptvPage(source: s)
+            : NetBrowserPage(source: s),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _removeSource(NetworkSource s) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除网络源'),
+        content: Text('删除“${s.name}”？'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('删除')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    MakuStore.instance.networkSources.removeWhere((x) => x.id == s.id);
+    await MakuStore.instance.saveNetwork();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _showAddDialog() async {
+    var type = 'iptv';
+    final nameCtrl = TextEditingController();
+    final urlCtrl = TextEditingController();
+    final userCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final needsAuth = type != 'iptv';
+          return AlertDialog(
+            title: const Text('添加网络源'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final e in _kTypeLabels.entries)
+                        ChoiceChip(
+                          label: Text(e.value),
+                          selected: type == e.key,
+                          onSelected: (_) => setDialogState(() => type = e.key),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: '名称（可选）',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: urlCtrl,
+                    keyboardType: TextInputType.url,
+                    decoration: InputDecoration(
+                      labelText: '地址',
+                      hintText: _kUrlHints[type],
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  if (needsAuth) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: userCtrl,
+                      decoration: const InputDecoration(
+                        labelText: '用户名（可选）',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: passCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: '密码（可选）',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
+              FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('保存')),
+            ],
+          );
+        },
+      ),
+    );
+    if (saved == true) {
+      final url = urlCtrl.text.trim();
+      if (url.isEmpty || !url.contains('://')) {
+        if (mounted) _snack('地址格式不正确（需包含 ://）');
+      } else {
+        final uri = Uri.tryParse(url);
+        final name = nameCtrl.text.trim().isEmpty
+            ? (uri?.host.isNotEmpty == true ? uri!.host : url)
+            : nameCtrl.text.trim();
+        MakuStore.instance.networkSources.add(NetworkSource(
+          id: DateTime.now().microsecondsSinceEpoch.toString(),
+          type: type,
+          name: name,
+          url: url,
+          username: userCtrl.text.trim(),
+          password: passCtrl.text,
+        ));
+        await MakuStore.instance.saveNetwork();
+        if (mounted) setState(() {});
+      }
+    }
+    nameCtrl.dispose();
+    urlCtrl.dispose();
+    userCtrl.dispose();
+    passCtrl.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sources = MakuStore.instance.networkSources;
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('网络')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            child: Text('链接播放', style: Theme.of(context).textTheme.titleMedium),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Text(
+              '粘贴视频直链（http/https/rtsp/rtmp/ftp 等）直接播放',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _linkCtrl,
+                    keyboardType: TextInputType.url,
+                    decoration: InputDecoration(
+                      hintText: 'https://example.com/video.mp4',
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                      suffixIcon: IconButton(
+                        tooltip: '粘贴',
+                        icon: const Icon(Icons.content_paste, size: 20),
+                        onPressed: () => _pasteFromClipboard(force: true),
+                      ),
+                    ),
+                    onTap: _pasteFromClipboard,
+                    onSubmitted: (_) => _playLink(),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: _playLink,
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('播放'),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 24),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Row(
+              children: [
+                Text('网络协议 / IPTV', style: Theme.of(context).textTheme.titleMedium),
+                const Spacer(),
+                Text(
+                  '${sources.length} 个',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          if (sources.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Text(
+                '还没有添加网络源，点下方“添加网络源”添加 SMB / FTP / WebDAV 或 IPTV 链接',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ),
+          for (final s in sources)
+            ListTile(
+              leading: Icon(_typeIcon(s.type)),
+              title: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text(
+                '${_kTypeLabels[s.type] ?? s.type} · ${s.url}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: IconButton(
+                tooltip: '删除',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () => _removeSource(s),
+              ),
+              onTap: () => _openSource(s),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: OutlinedButton.icon(
+              onPressed: _showAddDialog,
+              icon: const Icon(Icons.add),
+              label: const Text('添加网络源'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

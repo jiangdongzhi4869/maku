@@ -97,6 +97,34 @@ class MainActivity : FlutterActivity() {
                 "mirrorShader" -> {
                     result.success(engine.mirrorShaderPath())
                 }
+                "smbList" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    val username = call.argument<String>("username") ?: ""
+                    val password = call.argument<String>("password") ?: ""
+                    val path = call.argument<String>("path") ?: ""
+                    Thread {
+                        try {
+                            val entries = SmbSupport.list(url, username, password, path)
+                            mainHandler.post { result.success(entries) }
+                        } catch (e: Exception) {
+                            mainHandler.post { result.error("smb_error", e.message ?: "$e", null) }
+                        }
+                    }.start()
+                }
+                "smbPlayUrl" -> {
+                    try {
+                        result.success(
+                            SmbSupport.playUrl(
+                                call.argument<String>("url") ?: "",
+                                call.argument<String>("username") ?: "",
+                                call.argument<String>("password") ?: "",
+                                call.argument<String>("path") ?: "",
+                            )
+                        )
+                    } catch (e: Exception) {
+                        result.error("smb_error", e.message ?: "$e", null)
+                    }
+                }
                 "setKeepScreenOn" -> {
                     val on = call.argument<Boolean>("on") ?: false
                     runOnUiThread {

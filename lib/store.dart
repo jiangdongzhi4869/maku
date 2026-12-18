@@ -208,6 +208,43 @@ class LibrarySettings {
   }
 }
 
+/// A saved network source: IPTV playlist or WebDAV / FTP / SMB server.
+class NetworkSource {
+  NetworkSource({
+    required this.id,
+    required this.type,
+    required this.name,
+    required this.url,
+    this.username = '',
+    this.password = '',
+  });
+
+  String id;
+  String type; // 'iptv' | 'webdav' | 'ftp' | 'smb'
+  String name;
+  String url;
+  String username;
+  String password;
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'type': type,
+        'name': name,
+        'url': url,
+        'username': username,
+        'password': password,
+      };
+
+  factory NetworkSource.fromJson(Map<String, Object?> j) => NetworkSource(
+        id: j['id'] as String? ?? '',
+        type: j['type'] as String? ?? 'iptv',
+        name: j['name'] as String? ?? '',
+        url: j['url'] as String? ?? '',
+        username: j['username'] as String? ?? '',
+        password: j['password'] as String? ?? '',
+      );
+}
+
 /// Small persistent store backed by Android SharedPreferences (via `maku/mpv`).
 class MakuStore {
   MakuStore._();
@@ -218,6 +255,7 @@ class MakuStore {
   final PlayerSettings player = PlayerSettings();
   final LibrarySettings library = LibrarySettings();
   final Map<String, HistoryEntry> history = {};
+  final List<NetworkSource> networkSources = [];
 
   bool _loaded = false;
 
@@ -252,7 +290,29 @@ class MakuStore {
         if (decoded is Map<String, Object?>) library.applyJson(decoded);
       }
     } catch (_) {}
+    try {
+      final raw = await MakuMpv.instance.storageGet('network');
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          networkSources
+            ..clear()
+            ..addAll(decoded
+                .whereType<Map<String, Object?>>()
+                .map(NetworkSource.fromJson));
+        }
+      }
+    } catch (_) {}
     _loaded = true;
+  }
+
+  Future<void> saveNetwork() async {
+    try {
+      await MakuMpv.instance.storageSet(
+        'network',
+        jsonEncode(networkSources.map((s) => s.toJson()).toList()),
+      );
+    } catch (_) {}
   }
 
   Future<void> saveLibrary() async {

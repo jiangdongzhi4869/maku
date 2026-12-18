@@ -167,6 +167,39 @@ class MakuMpv {
   Future<String> mirrorShaderPath() async =>
       (await channel.invokeMethod<String>('mirrorShader')) ?? '';
 
+  /// Lists folders/files under [path] (relative to [url]) on an SMB share.
+  Future<List<Map<Object?, Object?>>> smbList({
+    required String url,
+    required String username,
+    required String password,
+    required String path,
+  }) async {
+    final raw = await channel.invokeMethod<List<Object?>>('smbList', {
+      'url': url,
+      'username': username,
+      'password': password,
+      'path': path,
+    });
+    return (raw ?? const <Object?>[])
+        .whereType<Map<Object?, Object?>>()
+        .toList(growable: false);
+  }
+
+  /// Local HTTP proxy URL mpv can open for the SMB file at [path].
+  Future<String> smbPlayUrl({
+    required String url,
+    required String username,
+    required String password,
+    required String path,
+  }) async =>
+      (await channel.invokeMethod<String>('smbPlayUrl', {
+        'url': url,
+        'username': username,
+        'password': password,
+        'path': path,
+      })) ??
+      '';
+
   Future<List<Track>> getTracks() async {
     final raw = await channel.invokeMethod<List<Object?>>('getTracks');
     return (raw ?? const <Object?>[])

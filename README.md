@@ -18,7 +18,7 @@ Maku 是一个基于 Flutter 的 Android 视频播放器，播放内核使用 li
 - Audio / video / subtitle track selection, secondary subtitle, audio & subtitle delay
 - ASS subtitle styling (font, size, color, border, bold, italic, ignore ASS styles)
 - Playback history with per-video resume (position, tracks, speed, delay, volume, brightness…)
-- Network shares (SMB / WebDAV) and network streams
+- Network page: direct video links, plus SMB / FTP / WebDAV sources and IPTV (M3U / TXT) channel lists
 - Picture-in-picture (system PiP and in-app floating window), background playback
 - mpv console, stats, frame timing, input cache, scripting / shaders / mpv.conf editing
 
@@ -81,6 +81,16 @@ Source: [midasvo/libmpv-android](https://github.com/midasvo/libmpv-android) (a f
 
 The GPL-3.0-or-later of the AAR's `libmpv.so`/FFmpeg libraries also covers the application as a
 whole when distributed.
+
+### SMB client — jcifs
+
+The bundled libmpv build has no SMB support, so SMB browsing and playback use
+[codelibs/jcifs](https://github.com/codelibs/jcifs) (jCIFS, a fork of
+[jcifs-ng](https://github.com/AgNO3/jcifs-ng)), pulled from Maven Central as `org.codelibs:jcifs:2.1.39`.
+
+| Library | Version | License |
+| --- | --- | --- |
+| [org.codelibs:jcifs](https://github.com/codelibs/jcifs) (jCIFS) | 2.1.39 | LGPL-2.1 |
 
 ### Flutter packages
 
