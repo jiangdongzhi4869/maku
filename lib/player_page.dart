@@ -156,6 +156,7 @@ class _PlayerPageState extends State<PlayerPage> {
     try {
       await MakuMpv.instance.init();
       await MakuMpv.instance.setProperty('options/hwdec', _p.hwdec);
+      await _applyVideoScale();
       await _applySubtitleStyle();
       await MakuMpv.instance.setProperty('sub-auto', _p.subtitleAutoLoad ? 'exact' : 'no');
       await MakuMpv.instance.setProperty('options/glsl-shaders', '');
@@ -816,6 +817,66 @@ class _PlayerPageState extends State<PlayerPage> {
     _showOsd(_mirrored ? '镜像：开' : '镜像：关');
   }
 
+  static const Map<String, String> _kScaleLabels = {
+    'fit': '适应屏幕',
+    'fill': '铺满屏幕（裁剪）',
+    'stretch': '拉伸',
+    '16:9': '16:9',
+    '4:3': '4:3',
+    '1:1': '1:1',
+  };
+
+  /// Pushes the video sizing mode to mpv: fit (default), fill/crop via
+  /// panscan, stretch via keepaspect=no, or a forced aspect ratio.
+  Future<void> _applyVideoScale() async {
+    final m = _p.scaleMode;
+    final forced = m == '16:9' || m == '4:3' || m == '1:1';
+    await MakuMpv.instance.setProperty('options/keepaspect', m == 'stretch' ? 'no' : 'yes');
+    await MakuMpv.instance.setProperty('options/panscan', m == 'fill' ? '1.0' : '0.0');
+    await MakuMpv.instance
+        .setProperty('options/video-aspect-override', forced ? m : 'no');
+  }
+
+  Future<void> _showScaleSheet() async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('画面尺寸', style: Theme.of(ctx).textTheme.titleMedium),
+                ),
+              ),
+              for (final e in _kScaleLabels.entries)
+                ListTile(
+                  dense: true,
+                  leading: Icon(
+                    _p.scaleMode == e.key
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
+                    size: 20,
+                  ),
+                  title: Text(e.value),
+                  onTap: () => Navigator.of(ctx).pop(e.key),
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _p.scaleMode = picked);
+    await MakuStore.instance.saveSettings();
+    await _applyVideoScale();
+    _showOsd('画面：${_kScaleLabels[picked] ?? picked}');
+  }
+
   Future<void> _showDelaySheet() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -986,6 +1047,10 @@ class _PlayerPageState extends State<PlayerPage> {
       TextButton(
         onPressed: _showDelaySheet,
         child: const Text('延迟', style: TextStyle(color: Colors.white)),
+      ),
+      TextButton(
+        onPressed: _showScaleSheet,
+        child: const Text('画面', style: TextStyle(color: Colors.white)),
       ),
     ];
     if (portraitUi) {

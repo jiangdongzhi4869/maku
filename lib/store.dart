@@ -101,6 +101,9 @@ class PlayerSettings {
   /// mpv `hwdec` value: 'mediacodec' (hardware), 'mediacodec-copy',
   /// 'auto-safe' or 'no' (FFmpeg software decoding).
   String hwdec = 'mediacodec';
+
+  /// Video sizing mode: 'fit' | 'fill' | 'stretch' | '16:9' | '4:3' | '1:1'.
+  String scaleMode = 'fit';
   final SubtitleSettings sub = SubtitleSettings();
 
   Map<String, Object?> toJson() => {
@@ -116,6 +119,7 @@ class PlayerSettings {
         'verticalRightEnabled': verticalRightEnabled,
         'subtitleAutoLoad': subtitleAutoLoad,
         'hwdec': hwdec,
+        'scaleMode': scaleMode,
       };
 
   void applyJson(Map<String, Object?> j) {
@@ -131,6 +135,7 @@ class PlayerSettings {
     verticalRightEnabled = j['verticalRightEnabled'] as bool? ?? verticalRightEnabled;
     subtitleAutoLoad = j['subtitleAutoLoad'] as bool? ?? subtitleAutoLoad;
     hwdec = j['hwdec'] as String? ?? hwdec;
+    scaleMode = j['scaleMode'] as String? ?? scaleMode;
   }
 }
 
