@@ -158,7 +158,8 @@ class _PlayerPageState extends State<PlayerPage> {
       await _applySubtitleStyle();
       await MakuMpv.instance.setProperty('sub-auto', _p.subtitleAutoLoad ? 'exact' : 'no');
       await MakuMpv.instance.setProperty('options/glsl-shaders', '');
-      await MakuMpv.instance.load(_currentPath);
+      await MakuMpv.instance.load(_currentPath,
+          userAgent: _current.userAgent, referrer: _current.referrer);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     }
@@ -399,7 +400,8 @@ class _PlayerPageState extends State<PlayerPage> {
       await MakuMpv.instance.setProperty('sub-delay', '0.00');
       await MakuMpv.instance.setProperty('audio-delay', '0.00');
       await MakuMpv.instance.setProperty('options/glsl-shaders', '');
-      await MakuMpv.instance.load(_currentPath);
+      await MakuMpv.instance.load(_currentPath,
+          userAgent: _current.userAgent, referrer: _current.referrer);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
       return;

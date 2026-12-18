@@ -66,7 +66,11 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "load" -> {
-                    engine.load(call.argument<String>("path")!!)
+                    engine.load(
+                        call.argument<String>("path")!!,
+                        call.argument<String>("userAgent") ?: "",
+                        call.argument<String>("referrer") ?: "",
+                    )
                     result.success(null)
                 }
                 "setPause" -> {

@@ -10,11 +10,22 @@ import 'store.dart';
 
 /// One channel entry from an IPTV playlist.
 class IptvChannel {
-  const IptvChannel({required this.name, required this.url, this.group = ''});
+  const IptvChannel({
+    required this.name,
+    required this.url,
+    this.group = '',
+    this.userAgent = '',
+    this.referrer = '',
+  });
 
   final String name;
   final String url;
   final String group;
+
+  /// Optional HTTP headers requested by the playlist (`http-user-agent` /
+  /// `http-referrer` attributes or `#EXTVLCOPT` lines).
+  final String userAgent;
+  final String referrer;
 }
 
 /// Parses an IPTV playlist: M3U (`#EXTINF` + URL lines) or the common
@@ -23,10 +34,14 @@ List<IptvChannel> parseIptv(String text) {
   final lines = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
   final out = <IptvChannel>[];
   String? pendingName;
+  String pendingUa = '';
+  String pendingRef = '';
   String group = '';
 
   final groupRe = RegExp(r'group-title="([^"]*)"', caseSensitive: false);
   final tvgNameRe = RegExp(r'tvg-name="([^"]*)"', caseSensitive: false);
+  final uaRe = RegExp(r'http-user-agent="([^"]*)"', caseSensitive: false);
+  final refRe = RegExp(r'http-referrer="([^"]*)"', caseSensitive: false);
 
   for (final raw in lines) {
     final line = raw.trim();
@@ -34,6 +49,10 @@ List<IptvChannel> parseIptv(String text) {
     if (line.startsWith('#EXTINF')) {
       final gm = groupRe.firstMatch(line);
       if (gm != null) group = gm.group(1)!.trim();
+      final um = uaRe.firstMatch(line);
+      if (um != null) pendingUa = um.group(1)!.trim();
+      final rm = refRe.firstMatch(line);
+      if (rm != null) pendingRef = rm.group(1)!.trim();
       final comma = line.lastIndexOf(',');
       var name = comma >= 0 ? line.substring(comma + 1).trim() : '';
       if (name.isEmpty) {
@@ -41,6 +60,15 @@ List<IptvChannel> parseIptv(String text) {
         if (tm != null) name = tm.group(1)!.trim();
       }
       pendingName = name.isEmpty ? null : name;
+      continue;
+    }
+    if (line.startsWith('#EXTVLCOPT:')) {
+      final opt = line.substring(11).trim();
+      if (opt.toLowerCase().startsWith('http-user-agent=')) {
+        pendingUa = opt.substring(16).trim();
+      } else if (opt.toLowerCase().startsWith('http-referrer=')) {
+        pendingRef = opt.substring(14).trim();
+      }
       continue;
     }
     if (line.startsWith('#EXTGRP:')) {
@@ -74,8 +102,12 @@ List<IptvChannel> parseIptv(String text) {
       name: name ?? urlDisplayName(url),
       url: url,
       group: group,
+      userAgent: pendingUa,
+      referrer: pendingRef,
     ));
     pendingName = null;
+    pendingUa = '';
+    pendingRef = '';
   }
   return out;
 }
@@ -167,6 +199,8 @@ class _IptvPageState extends State<IptvPage> {
           sizeBytes: 0,
           width: 0,
           height: 0,
+          userAgent: c.userAgent,
+          referrer: c.referrer,
         ),
     ];
     await Navigator.of(context).push(

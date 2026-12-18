@@ -18,6 +18,9 @@ class MpvEngine(private val context: Context) {
     private var mpv: MPVLib? = null
     private var surface: Surface? = null
     private var pendingPath: String? = null
+    private var pendingUserAgent: String = ""
+    private var pendingReferrer: String = ""
+    private var defaultUserAgent: String? = null
 
     /** The SurfaceView currently showing the video (used for screenshots via PixelCopy). */
     @Volatile
@@ -171,13 +174,33 @@ class MpvEngine(private val context: Context) {
         surface = null
     }
 
-    fun load(path: String) {
+    fun load(path: String, userAgent: String = "", referrer: String = "") {
         pendingPath = path
+        pendingUserAgent = userAgent
+        pendingReferrer = referrer
         if (surface != null) startLoad(path)
+    }
+
+    /**
+     * Applies per-file HTTP options (User-Agent / Referer) requested by an
+     * IPTV playlist entry, falling back to mpv's defaults when absent.
+     */
+    private fun applyHttpOptions(lib: MPVLib, userAgent: String, referrer: String) {
+        try {
+            if (defaultUserAgent == null) {
+                defaultUserAgent = lib.getPropertyString("options/user-agent")
+            }
+            val ua = userAgent.ifEmpty { defaultUserAgent ?: "" }
+            if (ua.isNotEmpty()) lib.setPropertyString("options/user-agent", ua)
+            lib.setPropertyString("options/referrer", referrer)
+        } catch (e: Exception) {
+            Log.i("maku-mpv", "applyHttpOptions failed: $e")
+        }
     }
 
     private fun startLoad(path: String) {
         val lib = mpv ?: return
+        applyHttpOptions(lib, pendingUserAgent, pendingReferrer)
         lib.command(arrayOf("loadfile", path))
         lib.setPropertyBoolean("pause", false)
     }

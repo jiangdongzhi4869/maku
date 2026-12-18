@@ -9,6 +9,8 @@ class VideoItem {
     required this.sizeBytes,
     required this.width,
     required this.height,
+    this.userAgent = '',
+    this.referrer = '',
   });
 
   final String path;
@@ -17,6 +19,10 @@ class VideoItem {
   final int sizeBytes;
   final int width;
   final int height;
+
+  /// Optional HTTP User-Agent / Referer overrides (e.g. from IPTV playlists).
+  final String userAgent;
+  final String referrer;
 
   factory VideoItem.fromMap(Map<Object?, Object?> m) => VideoItem(
         path: (m['path'] as String?) ?? '',
@@ -102,7 +108,12 @@ class MakuMpv {
 
   Future<void> init() => channel.invokeMethod<void>('init');
 
-  Future<void> load(String path) => channel.invokeMethod<void>('load', {'path': path});
+  Future<void> load(String path, {String userAgent = '', String referrer = ''}) =>
+      channel.invokeMethod<void>('load', {
+        'path': path,
+        'userAgent': userAgent,
+        'referrer': referrer,
+      });
 
   Future<void> setPause(bool pause) => channel.invokeMethod<void>('setPause', {'pause': pause});
 

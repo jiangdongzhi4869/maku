@@ -137,112 +137,14 @@ class _NetworkPageState extends State<NetworkPage> {
   }
 
   Future<void> _showAddDialog() async {
-    var type = 'iptv';
-    final nameCtrl = TextEditingController();
-    final urlCtrl = TextEditingController();
-    final userCtrl = TextEditingController();
-    final passCtrl = TextEditingController();
-    final saved = await showDialog<bool>(
+    final src = await showDialog<NetworkSource>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final needsAuth = type != 'iptv';
-          return AlertDialog(
-            title: const Text('添加网络源'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      for (final e in _kTypeLabels.entries)
-                        ChoiceChip(
-                          label: Text(e.value),
-                          selected: type == e.key,
-                          onSelected: (_) => setDialogState(() => type = e.key),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '名称（可选）',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: urlCtrl,
-                    keyboardType: TextInputType.url,
-                    decoration: InputDecoration(
-                      labelText: '地址',
-                      hintText: _kUrlHints[type],
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                  if (needsAuth) ...[
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: userCtrl,
-                      decoration: const InputDecoration(
-                        labelText: '用户名（可选）',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: passCtrl,
-                      obscureText: true,
-                      decoration: const InputDecoration(
-                        labelText: '密码（可选）',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
-              FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('保存')),
-            ],
-          );
-        },
-      ),
+      builder: (_) => const _AddSourceDialog(),
     );
-    if (saved == true) {
-      final url = urlCtrl.text.trim();
-      if (url.isEmpty || !url.contains('://')) {
-        if (mounted) _snack('地址格式不正确（需包含 ://）');
-      } else {
-        final uri = Uri.tryParse(url);
-        final name = nameCtrl.text.trim().isEmpty
-            ? (uri?.host.isNotEmpty == true ? uri!.host : url)
-            : nameCtrl.text.trim();
-        MakuStore.instance.networkSources.add(NetworkSource(
-          id: DateTime.now().microsecondsSinceEpoch.toString(),
-          type: type,
-          name: name,
-          url: url,
-          username: userCtrl.text.trim(),
-          password: passCtrl.text,
-        ));
-        await MakuStore.instance.saveNetwork();
-        if (mounted) setState(() {});
-      }
-    }
-    nameCtrl.dispose();
-    urlCtrl.dispose();
-    userCtrl.dispose();
-    passCtrl.dispose();
+    if (src == null) return;
+    MakuStore.instance.networkSources.add(src);
+    await MakuStore.instance.saveNetwork();
+    if (mounted) setState(() {});
   }
 
   @override
@@ -344,6 +246,131 @@ class _NetworkPageState extends State<NetworkPage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// "添加网络源" dialog. Owns its text controllers so they are disposed with
+/// the dialog route (after its exit transition) rather than while the fields
+/// are still listening.
+class _AddSourceDialog extends StatefulWidget {
+  const _AddSourceDialog();
+
+  @override
+  State<_AddSourceDialog> createState() => _AddSourceDialogState();
+}
+
+class _AddSourceDialogState extends State<_AddSourceDialog> {
+  String _type = 'iptv';
+  String? _urlError;
+  final TextEditingController _nameCtrl = TextEditingController();
+  final TextEditingController _urlCtrl = TextEditingController();
+  final TextEditingController _userCtrl = TextEditingController();
+  final TextEditingController _passCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _urlCtrl.dispose();
+    _userCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final url = _urlCtrl.text.trim();
+    if (url.isEmpty || !url.contains('://')) {
+      setState(() => _urlError = '地址格式不正确（需包含 ://）');
+      return;
+    }
+    final uri = Uri.tryParse(url);
+    final name = _nameCtrl.text.trim().isEmpty
+        ? (uri?.host.isNotEmpty == true ? uri!.host : url)
+        : _nameCtrl.text.trim();
+    Navigator.of(context).pop(NetworkSource(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      type: _type,
+      name: name,
+      url: url,
+      username: _userCtrl.text.trim(),
+      password: _passCtrl.text,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final needsAuth = _type != 'iptv';
+    return AlertDialog(
+      title: const Text('添加网络源'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final e in _kTypeLabels.entries)
+                  ChoiceChip(
+                    label: Text(e.value),
+                    selected: _type == e.key,
+                    onSelected: (_) => setState(() => _type = e.key),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: '名称（可选）',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _urlCtrl,
+              keyboardType: TextInputType.url,
+              onChanged: (_) {
+                if (_urlError != null) setState(() => _urlError = null);
+              },
+              decoration: InputDecoration(
+                labelText: '地址',
+                hintText: _kUrlHints[_type],
+                errorText: _urlError,
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            if (needsAuth) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _userCtrl,
+                decoration: const InputDecoration(
+                  labelText: '用户名（可选）',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _passCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: '密码（可选）',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
+        FilledButton(onPressed: _save, child: const Text('保存')),
+      ],
     );
   }
 }
