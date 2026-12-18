@@ -136,13 +136,21 @@ class _NetworkPageState extends State<NetworkPage> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _showAddDialog() async {
+  /// Opens the add dialog (or the edit dialog when [initial] is given) and
+  /// saves the resulting source into the list.
+  Future<void> _showSourceDialog({NetworkSource? initial}) async {
     final src = await showDialog<NetworkSource>(
       context: context,
-      builder: (_) => const _AddSourceDialog(),
+      builder: (_) => _AddSourceDialog(initial: initial),
     );
     if (src == null) return;
-    MakuStore.instance.networkSources.add(src);
+    final list = MakuStore.instance.networkSources;
+    final i = initial == null ? -1 : list.indexWhere((x) => x.id == initial.id);
+    if (i >= 0) {
+      list[i] = src;
+    } else {
+      list.add(src);
+    }
     await MakuStore.instance.saveNetwork();
     if (mounted) setState(() {});
   }
@@ -163,7 +171,7 @@ class _NetworkPageState extends State<NetworkPage> {
               '⊕',
               style: TextStyle(fontFamily: 'MiSans', fontSize: 26, height: 1.0),
             ),
-            onPressed: _showAddDialog,
+            onPressed: () => _showSourceDialog(),
           ),
         ],
       ),
@@ -243,10 +251,20 @@ class _NetworkPageState extends State<NetworkPage> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              trailing: IconButton(
-                tooltip: '删除',
-                icon: const Icon(Icons.delete_outline),
-                onPressed: () => _removeSource(s),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: '编辑',
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: () => _showSourceDialog(initial: s),
+                  ),
+                  IconButton(
+                    tooltip: '删除',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => _removeSource(s),
+                  ),
+                ],
               ),
               onTap: () => _openSource(s),
             ),
@@ -256,11 +274,14 @@ class _NetworkPageState extends State<NetworkPage> {
   }
 }
 
-/// "添加网络源" dialog. Owns its text controllers so they are disposed with
-/// the dialog route (after its exit transition) rather than while the fields
-/// are still listening.
+/// "添加网络源" / "编辑网络源" dialog. Owns its text controllers so they are
+/// disposed with the dialog route (after its exit transition) rather than
+/// while the fields are still listening.
 class _AddSourceDialog extends StatefulWidget {
-  const _AddSourceDialog();
+  const _AddSourceDialog({this.initial});
+
+  /// When non-null the dialog edits this source instead of adding a new one.
+  final NetworkSource? initial;
 
   @override
   State<_AddSourceDialog> createState() => _AddSourceDialogState();
@@ -273,6 +294,21 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
   final TextEditingController _urlCtrl = TextEditingController();
   final TextEditingController _userCtrl = TextEditingController();
   final TextEditingController _passCtrl = TextEditingController();
+
+  bool get _editing => widget.initial != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final src = widget.initial;
+    if (src != null) {
+      if (_kTypeLabels.containsKey(src.type)) _type = src.type;
+      _nameCtrl.text = src.name;
+      _urlCtrl.text = src.url;
+      _userCtrl.text = src.username;
+      _passCtrl.text = src.password;
+    }
+  }
 
   @override
   void dispose() {
@@ -294,7 +330,7 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
         ? (uri?.host.isNotEmpty == true ? uri!.host : url)
         : _nameCtrl.text.trim();
     Navigator.of(context).pop(NetworkSource(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      id: widget.initial?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
       type: _type,
       name: name,
       url: url,
@@ -307,7 +343,7 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
   Widget build(BuildContext context) {
     final needsAuth = _type != 'iptv';
     return AlertDialog(
-      title: const Text('添加网络源'),
+      title: Text(_editing ? '编辑网络源' : '添加网络源'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
