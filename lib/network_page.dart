@@ -155,13 +155,16 @@ class _NetworkPageState extends State<NetworkPage> {
       appBar: AppBar(
         title: const Text('网络'),
         actions: [
-          // Outlined circular button so the lone "+" doesn't look bare.
-          IconButton.outlined(
+          // U+2295 CIRCLED PLUS from the bundled MiSans font: the ring and
+          // the cross are one glyph, so their strokes/sizes always match.
+          IconButton(
             tooltip: '添加网络源',
-            icon: const Icon(Icons.add),
+            icon: const Text(
+              '⊕',
+              style: TextStyle(fontFamily: 'MiSans', fontSize: 26, height: 1.0),
+            ),
             onPressed: _showAddDialog,
           ),
-          const SizedBox(width: 4),
         ],
       ),
       body: ListView(
