@@ -110,13 +110,19 @@ class _PlayerPageState extends State<PlayerPage> {
     MakuMpv.instance.getBrightness().then((v) {
       if (mounted) _brightness = v.clamp(0.01, 1.0);
     }).catchError((_) {});
-    SystemChrome.setPreferredOrientations(const [
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
+    _applyOrientation(_videoPortrait);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) => _saveState());
     _start();
+  }
+
+  /// Landscape videos play in landscape; portrait videos play in portrait.
+  void _applyOrientation(bool portrait) {
+    SystemChrome.setPreferredOrientations(
+      portrait
+          ? const [DeviceOrientation.portraitUp]
+          : const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight],
+    );
   }
 
   Future<void> _start() async {
@@ -319,6 +325,7 @@ class _PlayerPageState extends State<PlayerPage> {
       _controlsVisible = true;
     });
     playerUpsideDown.value = false;
+    _applyOrientation(_videoPortrait);
     try {
       await MakuMpv.instance.setProperty('sub-delay', '0.00');
       await MakuMpv.instance.setProperty('audio-delay', '0.00');
@@ -705,6 +712,7 @@ class _PlayerPageState extends State<PlayerPage> {
           final dw = swap ? info.height : info.width;
           final dh = swap ? info.width : info.height;
           setState(() => _videoPortrait = dh > dw);
+          _applyOrientation(_videoPortrait);
           return;
         }
       } catch (_) {}
@@ -823,10 +831,93 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
+  /// Right-aligned row of control buttons that scales down if it overflows.
+  Widget _controlBar(List<Widget> children) {
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Row(mainAxisSize: MainAxisSize.min, children: children),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Bottom control buttons. A portrait window wraps them onto two rows (icon
+  /// buttons above, text buttons below); the rotate button is hidden while
+  /// the controls are portrait or while a portrait video is playing.
+  List<Widget> _bottomControls(bool portraitUi) {
+    final showRotate = !_videoPortrait && !portraitUi;
+    final iconButtons = <Widget>[
+      _barButton(Icons.playlist_play, '播放列表', _showPlaylistSheet),
+      _barButton(Icons.picture_in_picture_alt, '画中画', _enterPip),
+      _barButton(Icons.photo_camera_outlined, '截图', _takeScreenshot),
+      if (showRotate)
+        _barButton(
+          Icons.screen_rotation,
+          _upsideDown ? '恢复方向' : '旋转 180°',
+          _toggleUpsideDown,
+          active: _upsideDown,
+        ),
+      _barButton(
+        Icons.flip,
+        _mirrored ? '取消镜像' : '镜像',
+        _toggleMirror,
+        active: _mirrored,
+      ),
+      _barButton(
+        Icons.skip_previous,
+        '上一个',
+        _index > 0 ? () => _playIndex(_index - 1) : null,
+      ),
+      _barButton(
+        Icons.skip_next,
+        '下一个',
+        _index + 1 < _playlist.length ? () => _playIndex(_index + 1) : null,
+      ),
+      _barButton(Icons.navigate_before, '上一帧',
+          () => MakuMpv.instance.command(['frame-back-step'])),
+      _barButton(Icons.navigate_next, '下一帧',
+          () => MakuMpv.instance.command(['frame-step'])),
+    ];
+    final textButtons = <Widget>[
+      TextButton(
+        onPressed: _showSpeedSheet,
+        child: Text('${_speed.toStringAsFixed(2)}x',
+            style: const TextStyle(color: Colors.white)),
+      ),
+      TextButton(
+        onPressed: () => _showTrackSheet(subtitle: true),
+        child: const Text('字幕', style: TextStyle(color: Colors.white)),
+      ),
+      TextButton(
+        onPressed: () => _showTrackSheet(subtitle: false),
+        child: const Text('音轨', style: TextStyle(color: Colors.white)),
+      ),
+      TextButton(
+        onPressed: _showDelaySheet,
+        child: const Text('延迟', style: TextStyle(color: Colors.white)),
+      ),
+    ];
+    if (portraitUi) {
+      return [_controlBar(iconButtons), _controlBar(textButtons)];
+    }
+    return [_controlBar([...iconButtons, ...textButtons])];
+  }
+
   @override
   Widget build(BuildContext context) {
     final max = _duration > 0 ? _duration : 1.0;
     final shownPos = _dragSeeking ? _dragValue : _position.clamp(0.0, max);
+    final screen = MediaQuery.sizeOf(context);
+    final portraitUi = screen.height > screen.width;
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
@@ -966,77 +1057,7 @@ class _PlayerPageState extends State<PlayerPage> {
                           ),
                         ],
                       ),
-                      LayoutBuilder(
-                        builder: (context, constraints) => Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            ConstrainedBox(
-                              constraints: BoxConstraints(maxWidth: constraints.maxWidth),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerRight,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    _barButton(Icons.playlist_play, '播放列表', _showPlaylistSheet),
-                                    _barButton(Icons.picture_in_picture_alt, '画中画', _enterPip),
-                                    _barButton(Icons.photo_camera_outlined, '截图', _takeScreenshot),
-                                    if (!_videoPortrait)
-                                      _barButton(
-                                        Icons.screen_rotation,
-                                        _upsideDown ? '恢复方向' : '旋转 180°',
-                                        _toggleUpsideDown,
-                                        active: _upsideDown,
-                                      ),
-                                    _barButton(
-                                      Icons.flip,
-                                      _mirrored ? '取消镜像' : '镜像',
-                                      _toggleMirror,
-                                      active: _mirrored,
-                                    ),
-                                    _barButton(
-                                      Icons.skip_previous,
-                                      '上一个',
-                                      _index > 0 ? () => _playIndex(_index - 1) : null,
-                                    ),
-                                    _barButton(
-                                      Icons.skip_next,
-                                      '下一个',
-                                      _index + 1 < _playlist.length
-                                          ? () => _playIndex(_index + 1)
-                                          : null,
-                                    ),
-                                    _barButton(Icons.navigate_before, '上一帧',
-                                        () => MakuMpv.instance.command(['frame-back-step'])),
-                                    _barButton(Icons.navigate_next, '下一帧',
-                                        () => MakuMpv.instance.command(['frame-step'])),
-                                    TextButton(
-                                      onPressed: _showSpeedSheet,
-                                      child: Text('${_speed.toStringAsFixed(2)}x',
-                                          style: const TextStyle(color: Colors.white)),
-                                    ),
-                                    TextButton(
-                                      onPressed: () => _showTrackSheet(subtitle: true),
-                                      child: const Text('字幕',
-                                          style: TextStyle(color: Colors.white)),
-                                    ),
-                                    TextButton(
-                                      onPressed: () => _showTrackSheet(subtitle: false),
-                                      child: const Text('音轨',
-                                          style: TextStyle(color: Colors.white)),
-                                    ),
-                                    TextButton(
-                                      onPressed: _showDelaySheet,
-                                      child: const Text('延迟',
-                                          style: TextStyle(color: Colors.white)),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                      ..._bottomControls(portraitUi),
                     ],
                   ),
                 ),
