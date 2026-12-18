@@ -42,6 +42,13 @@ class MpvEngine(private val context: Context) {
             lib.setOptionString("sub-fonts-dir", prepareSubtitleFonts().absolutePath)
         }
         lib.init()
+        // Forward mpv warnings/errors to logcat (tag "maku-mpv") for diagnostics.
+        lib.requestLogMessages("warn")
+        lib.addLogObserver(object : MPVLib.LogObserver {
+            override fun logMessage(prefix: String, level: Int, text: String) {
+                Log.i("maku-mpv", "$prefix: $text")
+            }
+        })
         lib.addObserver(object : MPVLib.EventObserver {
             override fun event(eventId: Int) {
                 if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) onFileLoaded?.invoke()
@@ -168,6 +175,42 @@ class MpvEngine(private val context: Context) {
                 "forced" to (t["forced"]?.boolean ?: false),
             )
         }
+    }
+
+    /**
+     * Writes the left-right mirror hook shader to app-private storage and
+     * returns its path for the `glsl-shaders` option.
+     *
+     * This libmpv build ships without libavfilter flip filters, so mirroring is
+     * done with a tiny user shader on the MAIN hook. MAIN-hook coordinates are
+     * display-oriented (rotation already applied), so an X flip mirrors the
+     * screen horizontally at any rotation. Subtitles are not affected while
+     * --blend-subtitles=no (the default).
+     */
+    fun mirrorShaderPath(): String {
+        val dir = File(context.filesDir, "shaders").apply { mkdirs() }
+        val out = File(dir, "mirror.glsl")
+        val body = buildString {
+            append("//!HOOK MAIN\n")
+            append("//!BIND HOOKED\n")
+            append("//!DESC Maku mirror\n")
+            append("vec4 hook() {\n")
+            append("    return HOOKED_tex(vec2(1.0 - HOOKED_pos.x, HOOKED_pos.y));\n")
+            append("}\n")
+        }
+        if (!out.exists() || out.readText() != body) out.writeText(body)
+        return out.absolutePath
+    }
+
+    /** Decoded video size + container rotation metadata (null until a video frame is decoded). */
+    fun getVideoInfo(): Map<String, Any?>? {
+        val lib = mpv ?: return null
+        val params = lib.getPropertyNode("video-params")
+        val w = params["w"]?.long ?: 0L
+        val h = params["h"]?.long ?: 0L
+        if (w <= 0L || h <= 0L) return null
+        val rotate = params["rotate"]?.long ?: params["rotate"]?.double?.toLong() ?: 0L
+        return mapOf("width" to w, "height" to h, "rotate" to rotate)
     }
 
     fun release() {

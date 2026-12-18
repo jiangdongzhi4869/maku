@@ -91,6 +91,12 @@ class MainActivity : FlutterActivity() {
                 "getTracks" -> {
                     result.success(engine.getTracks())
                 }
+                "getVideoInfo" -> {
+                    result.success(engine.getVideoInfo())
+                }
+                "mirrorShader" -> {
+                    result.success(engine.mirrorShaderPath())
+                }
                 "setKeepScreenOn" -> {
                     val on = call.argument<Boolean>("on") ?: false
                     runOnUiThread {

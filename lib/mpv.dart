@@ -28,6 +28,24 @@ class VideoItem {
       );
 }
 
+/// Decoded size and container rotation of the current video (mpv `video-params`).
+class VideoInfo {
+  const VideoInfo({required this.width, required this.height, required this.rotate});
+
+  /// Decoded video width / height in pixels, before the rotation metadata is applied.
+  final int width;
+  final int height;
+
+  /// Intended display rotation in degrees clockwise (from container metadata).
+  final int rotate;
+
+  factory VideoInfo.fromMap(Map<Object?, Object?> m) => VideoInfo(
+        width: (m['width'] as num?)?.toInt() ?? 0,
+        height: (m['height'] as num?)?.toInt() ?? 0,
+        rotate: (m['rotate'] as num?)?.toInt() ?? 0,
+      );
+}
+
 /// An mpv track (audio / video / sub) from the `track-list` property.
 class Track {
   const Track({
@@ -138,6 +156,16 @@ class MakuMpv {
         .map(VideoItem.fromMap)
         .toList(growable: false);
   }
+
+  /// Current video's decoded size and rotation metadata from mpv; null if not decoded yet.
+  Future<VideoInfo?> getVideoInfo() async {
+    final raw = await channel.invokeMethod<Map<Object?, Object?>>('getVideoInfo');
+    return raw == null ? null : VideoInfo.fromMap(raw);
+  }
+
+  /// Path of the left-right mirror hook shader (mpv `glsl-shaders`).
+  Future<String> mirrorShaderPath() async =>
+      (await channel.invokeMethod<String>('mirrorShader')) ?? '';
 
   Future<List<Track>> getTracks() async {
     final raw = await channel.invokeMethod<List<Object?>>('getTracks');

@@ -7,6 +7,10 @@ import 'format.dart';
 import 'mpv.dart';
 import 'store.dart';
 
+/// True while the player's "rotate 180°" mode is on: the whole app UI
+/// (video, controls, progress bar, sheets) is rendered upside down.
+final ValueNotifier<bool> playerUpsideDown = ValueNotifier<bool>(false);
+
 /// Playback page: an mpv surface (platform view), transport controls,
 /// gesture layer (tap / double tap / long press / horizontal & vertical drag),
 /// track selection, subtitle styles and a same-folder playlist.
@@ -64,6 +68,12 @@ class _PlayerPageState extends State<PlayerPage> {
   double _subDelay = 0;
   double _audioDelay = 0;
 
+  // Video transform: 180° upside-down mode (whole UI), horizontal mirror and
+  // portrait flag (hides the rotate button).
+  bool _upsideDown = false;
+  bool _mirrored = false;
+  bool _videoPortrait = false;
+
   PlayerSettings get _p => MakuStore.instance.player;
   SubtitleSettings get _sub => _p.sub;
 
@@ -93,6 +103,8 @@ class _PlayerPageState extends State<PlayerPage> {
       ];
       _index = 0;
     }
+    _videoPortrait = _current.width > 0 && _current.height > _current.width;
+    playerUpsideDown.value = false;
     MakuMpv.channel.setMethodCallHandler(_onMpvCall);
     MakuMpv.instance.setKeepScreenOn(true);
     MakuMpv.instance.getBrightness().then((v) {
@@ -112,6 +124,7 @@ class _PlayerPageState extends State<PlayerPage> {
       await MakuMpv.instance.init();
       await _applySubtitleStyle();
       await MakuMpv.instance.setProperty('sub-auto', _p.subtitleAutoLoad ? 'exact' : 'no');
+      await MakuMpv.instance.setProperty('options/glsl-shaders', '');
       await MakuMpv.instance.load(_currentPath);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
@@ -186,6 +199,7 @@ class _PlayerPageState extends State<PlayerPage> {
       case 'fileLoaded':
         setState(() => _fileLoaded = true);
         _refreshTracks();
+        _refreshVideoInfo();
         _scheduleHide();
         _restoreState();
       case 'endFile':
@@ -215,6 +229,11 @@ class _PlayerPageState extends State<PlayerPage> {
     _saveState();
     _hideTimer?.cancel();
     _osdTimer?.cancel();
+    if (playerUpsideDown.value) {
+      // Reset after the current frame: notifying the app-level builder while
+      // this route is being torn down does not trigger its rebuild.
+      WidgetsBinding.instance.addPostFrameCallback((_) => playerUpsideDown.value = false);
+    }
     MakuMpv.channel.setMethodCallHandler(null);
     MakuMpv.instance.release();
     MakuMpv.instance.setKeepScreenOn(false);
@@ -294,11 +313,16 @@ class _PlayerPageState extends State<PlayerPage> {
       _externalSubPath = null;
       _subDelay = 0;
       _audioDelay = 0;
+      _upsideDown = false;
+      _mirrored = false;
+      _videoPortrait = _current.width > 0 && _current.height > _current.width;
       _controlsVisible = true;
     });
+    playerUpsideDown.value = false;
     try {
       await MakuMpv.instance.setProperty('sub-delay', '0.00');
       await MakuMpv.instance.setProperty('audio-delay', '0.00');
+      await MakuMpv.instance.setProperty('options/glsl-shaders', '');
       await MakuMpv.instance.load(_currentPath);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
@@ -649,6 +673,56 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
+  // ---- video transform (rotate 180° & mirror) ----
+
+  /// Pushes the mirror hook shader (`glsl-shaders`) to mpv.
+  ///
+  /// The user shader runs on the MAIN hook, whose coordinates are already
+  /// display-oriented, so an X flip mirrors the screen left-right.
+  Future<void> _applyMirror() async {
+    if (!_mirrored) {
+      await MakuMpv.instance.setProperty('options/glsl-shaders', '');
+      return;
+    }
+    final shader = await MakuMpv.instance.mirrorShaderPath();
+    await MakuMpv.instance.setProperty('options/glsl-shaders', shader);
+  }
+
+  /// Asks mpv for the decoded size + rotation metadata of the current file.
+  /// Portrait videos (display height > width) hide the rotate button.
+  Future<void> _refreshVideoInfo() async {
+    final path = _currentPath;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        final info = await MakuMpv.instance.getVideoInfo();
+        if (!mounted || _currentPath != path) return;
+        if (info != null && info.width > 0 && info.height > 0) {
+          final meta = ((info.rotate % 360) + 360) % 360;
+          final swap = ((meta + 45) ~/ 90).isOdd; // 90° / 270° swaps width & height
+          final dw = swap ? info.height : info.width;
+          final dh = swap ? info.width : info.height;
+          setState(() => _videoPortrait = dh > dw);
+          return;
+        }
+      } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+  }
+
+  /// Turns the whole player (video, controls, progress bar, sheets) 180° so the
+  /// phone can be held upside down; tapping again restores the normal direction.
+  void _toggleUpsideDown() {
+    setState(() => _upsideDown = !_upsideDown);
+    playerUpsideDown.value = _upsideDown;
+    _showOsd(_upsideDown ? '旋转 180°' : '恢复方向');
+  }
+
+  Future<void> _toggleMirror() async {
+    setState(() => _mirrored = !_mirrored);
+    await _applyMirror();
+    _showOsd(_mirrored ? '镜像：开' : '镜像：关');
+  }
+
   Future<void> _showDelaySheet() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -734,9 +808,13 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  Widget _barButton(IconData icon, String tooltip, VoidCallback? onPressed) {
+  Widget _barButton(IconData icon, String tooltip, VoidCallback? onPressed,
+      {bool active = false}) {
+    final color = onPressed == null
+        ? Colors.white38
+        : (active ? Theme.of(context).colorScheme.primary : Colors.white);
     return IconButton(
-      icon: Icon(icon, color: onPressed == null ? Colors.white38 : Colors.white),
+      icon: Icon(icon, color: color),
       tooltip: tooltip,
       onPressed: onPressed,
     );
@@ -885,44 +963,76 @@ class _PlayerPageState extends State<PlayerPage> {
                           ),
                         ],
                       ),
-                      Row(
-                        children: [
-                          const Spacer(),
-                          _barButton(Icons.playlist_play, '播放列表', _showPlaylistSheet),
-                          _barButton(Icons.picture_in_picture_alt, '画中画', _enterPip),
-                          _barButton(Icons.photo_camera_outlined, '截图', _takeScreenshot),
-                          _barButton(
-                            Icons.skip_previous,
-                            '上一个',
-                            _index > 0 ? () => _playIndex(_index - 1) : null,
-                          ),
-                          _barButton(
-                            Icons.skip_next,
-                            '下一个',
-                            _index + 1 < _playlist.length ? () => _playIndex(_index + 1) : null,
-                          ),
-                          _barButton(Icons.navigate_before, '上一帧',
-                              () => MakuMpv.instance.command(['frame-back-step'])),
-                          _barButton(Icons.navigate_next, '下一帧',
-                              () => MakuMpv.instance.command(['frame-step'])),
-                          TextButton(
-                            onPressed: _showSpeedSheet,
-                            child: Text('${_speed.toStringAsFixed(2)}x',
-                                style: const TextStyle(color: Colors.white)),
-                          ),
-                          TextButton(
-                            onPressed: () => _showTrackSheet(subtitle: true),
-                            child: const Text('字幕', style: TextStyle(color: Colors.white)),
-                          ),
-                          TextButton(
-                            onPressed: () => _showTrackSheet(subtitle: false),
-                            child: const Text('音轨', style: TextStyle(color: Colors.white)),
-                          ),
-                          TextButton(
-                            onPressed: _showDelaySheet,
-                            child: const Text('延迟', style: TextStyle(color: Colors.white)),
-                          ),
-                        ],
+                      LayoutBuilder(
+                        builder: (context, constraints) => Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            ConstrainedBox(
+                              constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerRight,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _barButton(Icons.playlist_play, '播放列表', _showPlaylistSheet),
+                                    _barButton(Icons.picture_in_picture_alt, '画中画', _enterPip),
+                                    _barButton(Icons.photo_camera_outlined, '截图', _takeScreenshot),
+                                    if (!_videoPortrait)
+                                      _barButton(
+                                        Icons.screen_rotation,
+                                        _upsideDown ? '恢复方向' : '旋转 180°',
+                                        _toggleUpsideDown,
+                                        active: _upsideDown,
+                                      ),
+                                    _barButton(
+                                      Icons.flip,
+                                      _mirrored ? '取消镜像' : '镜像',
+                                      _toggleMirror,
+                                      active: _mirrored,
+                                    ),
+                                    _barButton(
+                                      Icons.skip_previous,
+                                      '上一个',
+                                      _index > 0 ? () => _playIndex(_index - 1) : null,
+                                    ),
+                                    _barButton(
+                                      Icons.skip_next,
+                                      '下一个',
+                                      _index + 1 < _playlist.length
+                                          ? () => _playIndex(_index + 1)
+                                          : null,
+                                    ),
+                                    _barButton(Icons.navigate_before, '上一帧',
+                                        () => MakuMpv.instance.command(['frame-back-step'])),
+                                    _barButton(Icons.navigate_next, '下一帧',
+                                        () => MakuMpv.instance.command(['frame-step'])),
+                                    TextButton(
+                                      onPressed: _showSpeedSheet,
+                                      child: Text('${_speed.toStringAsFixed(2)}x',
+                                          style: const TextStyle(color: Colors.white)),
+                                    ),
+                                    TextButton(
+                                      onPressed: () => _showTrackSheet(subtitle: true),
+                                      child: const Text('字幕',
+                                          style: TextStyle(color: Colors.white)),
+                                    ),
+                                    TextButton(
+                                      onPressed: () => _showTrackSheet(subtitle: false),
+                                      child: const Text('音轨',
+                                          style: TextStyle(color: Colors.white)),
+                                    ),
+                                    TextButton(
+                                      onPressed: _showDelaySheet,
+                                      child: const Text('延迟',
+                                          style: TextStyle(color: Colors.white)),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
