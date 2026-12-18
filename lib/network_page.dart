@@ -251,26 +251,63 @@ class _NetworkPageState extends State<NetworkPage> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: '编辑',
-                    icon: const Icon(Icons.edit_outlined),
-                    onPressed: () => _showSourceDialog(initial: s),
-                  ),
-                  IconButton(
-                    tooltip: '删除',
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => _removeSource(s),
-                  ),
-                ],
-              ),
               onTap: () => _openSource(s),
+              onLongPress: () => _showSourceMenu(s),
             ),
         ],
       ),
     );
+  }
+
+  /// Long-press menu for a saved source: 修改 / 删除.
+  Future<void> _showSourceMenu(NetworkSource s) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) {
+        final sheetCs = Theme.of(ctx).colorScheme;
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                child: Row(
+                  children: [
+                    Icon(_typeIcon(s.type)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        s.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(ctx).textTheme.titleMedium,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('修改'),
+                onTap: () => Navigator.of(ctx).pop('edit'),
+              ),
+              ListTile(
+                leading: Icon(Icons.delete_outline, color: sheetCs.error),
+                title: Text('删除', style: TextStyle(color: sheetCs.error)),
+                onTap: () => Navigator.of(ctx).pop('delete'),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+    if (!mounted) return;
+    if (action == 'edit') {
+      await _showSourceDialog(initial: s);
+    } else if (action == 'delete') {
+      await _removeSource(s);
+    }
   }
 }
 
@@ -349,18 +386,30 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                for (final e in _kTypeLabels.entries)
-                  ChoiceChip(
-                    label: Text(e.value),
-                    selected: _type == e.key,
-                    onSelected: (_) => setState(() => _type = e.key),
+            if (_editing)
+              Row(
+                children: [
+                  Icon(_typeIcon(_type), size: 20),
+                  const SizedBox(width: 8),
+                  Text(
+                    '类型：${_kTypeLabels[_type] ?? _type}',
+                    style: Theme.of(context).textTheme.labelLarge,
                   ),
-              ],
-            ),
+                ],
+              )
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final e in _kTypeLabels.entries)
+                    ChoiceChip(
+                      label: Text(e.value),
+                      selected: _type == e.key,
+                      onSelected: (_) => setState(() => _type = e.key),
+                    ),
+                ],
+              ),
             const SizedBox(height: 12),
             TextField(
               controller: _nameCtrl,
