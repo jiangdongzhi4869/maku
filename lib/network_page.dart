@@ -155,11 +155,13 @@ class _NetworkPageState extends State<NetworkPage> {
       appBar: AppBar(
         title: const Text('网络'),
         actions: [
-          IconButton(
+          // Outlined circular button so the lone "+" doesn't look bare.
+          IconButton.outlined(
             tooltip: '添加网络源',
             icon: const Icon(Icons.add),
             onPressed: _showAddDialog,
           ),
+          const SizedBox(width: 4),
         ],
       ),
       body: ListView(
