@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'format.dart';
+import 'history_page.dart';
 import 'mpv.dart';
 import 'player_page.dart';
 import 'settings_page.dart';
@@ -247,6 +248,16 @@ class _HomePageState extends State<HomePage> {
                   tooltip: _lib.viewMode == 'grid' ? '列表视图' : '网格视图',
                   icon: Icon(_lib.viewMode == 'grid' ? Icons.view_list : Icons.grid_view),
                   onPressed: _toggleViewMode,
+                ),
+                IconButton(
+                  tooltip: '播放记录',
+                  icon: const Icon(Icons.history),
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => const HistoryPage()),
+                    );
+                    if (mounted) setState(() {});
+                  },
                 ),
                 IconButton(
                   onPressed: () async {

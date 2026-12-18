@@ -138,6 +138,8 @@ class HistoryEntry {
     this.subtitleTrackId,
     this.audioTrackId,
     this.externalSubPath,
+    this.subDelay,
+    this.audioDelay,
     this.updatedAt = 0,
   });
 
@@ -148,6 +150,8 @@ class HistoryEntry {
   int? subtitleTrackId;
   int? audioTrackId;
   String? externalSubPath;
+  double? subDelay;
+  double? audioDelay;
   int updatedAt;
 
   Map<String, Object?> toJson() => {
@@ -158,6 +162,8 @@ class HistoryEntry {
         'subtitleTrackId': subtitleTrackId,
         'audioTrackId': audioTrackId,
         'externalSubPath': externalSubPath,
+        'subDelay': subDelay,
+        'audioDelay': audioDelay,
         'updatedAt': updatedAt,
       };
 
@@ -169,6 +175,8 @@ class HistoryEntry {
         subtitleTrackId: (j['subtitleTrackId'] as num?)?.toInt(),
         audioTrackId: (j['audioTrackId'] as num?)?.toInt(),
         externalSubPath: j['externalSubPath'] as String?,
+        subDelay: (j['subDelay'] as num?)?.toDouble(),
+        audioDelay: (j['audioDelay'] as num?)?.toDouble(),
         updatedAt: (j['updatedAt'] as num?)?.toInt() ?? 0,
       );
 }
@@ -269,6 +277,20 @@ class MakuStore {
   Future<void> saveHistory(String path, HistoryEntry entry) async {
     entry.updatedAt = DateTime.now().millisecondsSinceEpoch;
     history[path] = entry;
+    await _persistHistory();
+  }
+
+  Future<void> removeHistory(String path) async {
+    history.remove(path);
+    await _persistHistory();
+  }
+
+  Future<void> clearHistory() async {
+    history.clear();
+    await _persistHistory();
+  }
+
+  Future<void> _persistHistory() async {
     try {
       final encoded = history.map((key, value) => MapEntry(key, value.toJson()));
       await MakuMpv.instance.storageSet('history', jsonEncode(encoded));

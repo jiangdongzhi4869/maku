@@ -61,6 +61,8 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _boosting = false;
   Timer? _saveTimer;
   double _doubleTapX = 0;
+  double _subDelay = 0;
+  double _audioDelay = 0;
 
   PlayerSettings get _p => MakuStore.instance.player;
   SubtitleSettings get _sub => _p.sub;
@@ -290,9 +292,13 @@ class _PlayerPageState extends State<PlayerPage> {
       _dragSeeking = false;
       _osd = null;
       _externalSubPath = null;
+      _subDelay = 0;
+      _audioDelay = 0;
       _controlsVisible = true;
     });
     try {
+      await MakuMpv.instance.setProperty('sub-delay', '0.00');
+      await MakuMpv.instance.setProperty('audio-delay', '0.00');
       await MakuMpv.instance.load(_currentPath);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
@@ -330,6 +336,8 @@ class _PlayerPageState extends State<PlayerPage> {
         subtitleTrackId: selectedSub?.id,
         audioTrackId: _selectedTrackId('audio'),
         externalSubPath: ext,
+        subDelay: _subDelay,
+        audioDelay: _audioDelay,
       ),
     );
   }
@@ -364,6 +372,14 @@ class _PlayerPageState extends State<PlayerPage> {
         await MakuMpv.instance.command(['sub-add', entry.externalSubPath!, 'select']);
         await Future<void>.delayed(const Duration(milliseconds: 300));
       } catch (_) {}
+    }
+    if (entry.subDelay != null && entry.subDelay != 0) {
+      _subDelay = entry.subDelay!;
+      await MakuMpv.instance.setProperty('sub-delay', _subDelay.toStringAsFixed(2));
+    }
+    if (entry.audioDelay != null && entry.audioDelay != 0) {
+      _audioDelay = entry.audioDelay!;
+      await MakuMpv.instance.setProperty('audio-delay', _audioDelay.toStringAsFixed(2));
     }
     final tracks = await MakuMpv.instance.getTracks();
     if (!mounted || _currentPath != path) return;
@@ -633,6 +649,91 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
+  Future<void> _showDelaySheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        double sub = _subDelay;
+        double aud = _audioDelay;
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            Widget block(String title, double value, ValueChanged<double> onChanged) {
+              Widget btn(String label, double delta) => TextButton(
+                    onPressed: () {
+                      final nv = double.parse(
+                          (value + delta).clamp(-60.0, 60.0).toStringAsFixed(1));
+                      setSheetState(() => onChanged(nv));
+                    },
+                    child: Text(label),
+                  );
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Text(title, style: Theme.of(ctx).textTheme.titleMedium),
+                        const Spacer(),
+                        Text(
+                          '${value > 0 ? '+' : ''}${value.toStringAsFixed(1)} s',
+                          style: TextStyle(
+                            fontSize: 18,
+                            color: value == 0 ? null : Theme.of(ctx).colorScheme.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        btn('-1s', -1),
+                        btn('-0.1s', -0.1),
+                        btn('+0.1s', 0.1),
+                        btn('+1s', 1),
+                        btn('重置', -value),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                      child: Text('延迟调节', style: Theme.of(ctx).textTheme.titleMedium),
+                    ),
+                    block('字幕延迟', sub, (v) {
+                      sub = v;
+                      setState(() => _subDelay = v);
+                      MakuMpv.instance.setProperty('sub-delay', v.toStringAsFixed(2));
+                      _saveState();
+                    }),
+                    block('音轨延迟', aud, (v) {
+                      aud = v;
+                      setState(() => _audioDelay = v);
+                      MakuMpv.instance.setProperty('audio-delay', v.toStringAsFixed(2));
+                      _saveState();
+                    }),
+                    const SizedBox(height: 8),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   Widget _barButton(IconData icon, String tooltip, VoidCallback? onPressed) {
     return IconButton(
       icon: Icon(icon, color: onPressed == null ? Colors.white38 : Colors.white),
@@ -816,6 +917,10 @@ class _PlayerPageState extends State<PlayerPage> {
                           TextButton(
                             onPressed: () => _showTrackSheet(subtitle: false),
                             child: const Text('音轨', style: TextStyle(color: Colors.white)),
+                          ),
+                          TextButton(
+                            onPressed: _showDelaySheet,
+                            child: const Text('延迟', style: TextStyle(color: Colors.white)),
                           ),
                         ],
                       ),
