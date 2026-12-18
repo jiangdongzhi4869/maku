@@ -152,7 +152,16 @@ class _NetworkPageState extends State<NetworkPage> {
     final sources = MakuStore.instance.networkSources;
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('网络')),
+      appBar: AppBar(
+        title: const Text('网络'),
+        actions: [
+          IconButton(
+            tooltip: '添加网络源',
+            icon: const Icon(Icons.add),
+            onPressed: _showAddDialog,
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 24),
         children: [
@@ -216,7 +225,7 @@ class _NetworkPageState extends State<NetworkPage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: Text(
-                '还没有添加网络源，点下方“添加网络源”添加 SMB / FTP / WebDAV 或 IPTV 链接',
+                '还没有添加网络源，点右上角 + 添加 SMB / FTP / WebDAV 或 IPTV 链接',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
               ),
             ),
@@ -236,14 +245,6 @@ class _NetworkPageState extends State<NetworkPage> {
               ),
               onTap: () => _openSource(s),
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: OutlinedButton.icon(
-              onPressed: _showAddDialog,
-              icon: const Icon(Icons.add),
-              label: const Text('添加网络源'),
-            ),
-          ),
         ],
       ),
     );
