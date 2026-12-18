@@ -690,9 +690,12 @@ class _PlayerPageState extends State<PlayerPage> {
 
   /// Asks mpv for the decoded size + rotation metadata of the current file.
   /// Portrait videos (display height > width) hide the rotate button.
+  ///
+  /// `video-params` can stay unavailable for a moment after `fileLoaded`
+  /// (hwdec / slow decoders), so keep polling for a few seconds.
   Future<void> _refreshVideoInfo() async {
     final path = _currentPath;
-    for (var attempt = 0; attempt < 3; attempt++) {
+    for (var attempt = 0; attempt < 10; attempt++) {
       try {
         final info = await MakuMpv.instance.getVideoInfo();
         if (!mounted || _currentPath != path) return;
