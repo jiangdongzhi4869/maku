@@ -35,7 +35,60 @@ class MakuApp extends StatelessWidget {
           child: child ?? const SizedBox.shrink(),
         ),
       ),
-      home: const HomePage(),
+      home: const RootShell(),
+    );
+  }
+}
+
+/// Root shell: bottom navigation between 首页 / 网络 / 设置.
+class RootShell extends StatefulWidget {
+  const RootShell({super.key});
+
+  @override
+  State<RootShell> createState() => _RootShellState();
+}
+
+class _RootShellState extends State<RootShell> {
+  int _tab = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: _tab == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _tab != 0) setState(() => _tab = 0);
+      },
+      child: Scaffold(
+        body: IndexedStack(
+          index: _tab,
+          children: const [
+            HomePage(),
+            NetworkPage(),
+            SettingsPage(),
+          ],
+        ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: (i) => setState(() => _tab = i),
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.video_library_outlined),
+              selectedIcon: Icon(Icons.video_library),
+              label: '首页',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.lan_outlined),
+              selectedIcon: Icon(Icons.lan),
+              label: '网络',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.settings_outlined),
+              selectedIcon: Icon(Icons.settings),
+              label: '设置',
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -266,26 +319,6 @@ class _HomePageState extends State<HomePage> {
                     );
                     if (mounted) setState(() {});
                   },
-                ),
-                IconButton(
-                  tooltip: '网络与链接',
-                  icon: const Icon(Icons.lan_outlined),
-                  onPressed: () async {
-                    await Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => const NetworkPage()),
-                    );
-                    if (mounted) setState(() {});
-                  },
-                ),
-                IconButton(
-                  onPressed: () async {
-                    await Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
-                    );
-                    if (mounted) setState(() {});
-                  },
-                  icon: const Icon(Icons.settings_outlined),
-                  tooltip: '设置',
                 ),
               ],
       ),
