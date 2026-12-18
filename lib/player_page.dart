@@ -155,6 +155,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _start() async {
     try {
       await MakuMpv.instance.init();
+      await MakuMpv.instance.setProperty('options/hwdec', _p.hwdec);
       await _applySubtitleStyle();
       await MakuMpv.instance.setProperty('sub-auto', _p.subtitleAutoLoad ? 'exact' : 'no');
       await MakuMpv.instance.setProperty('options/glsl-shaders', '');

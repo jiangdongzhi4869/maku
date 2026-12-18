@@ -97,6 +97,10 @@ class PlayerSettings {
   bool verticalLeftEnabled = true;
   bool verticalRightEnabled = true;
   bool subtitleAutoLoad = true;
+
+  /// mpv `hwdec` value: 'mediacodec' (hardware), 'mediacodec-copy',
+  /// 'auto-safe' or 'no' (FFmpeg software decoding).
+  String hwdec = 'mediacodec';
   final SubtitleSettings sub = SubtitleSettings();
 
   Map<String, Object?> toJson() => {
@@ -111,6 +115,7 @@ class PlayerSettings {
         'verticalLeftEnabled': verticalLeftEnabled,
         'verticalRightEnabled': verticalRightEnabled,
         'subtitleAutoLoad': subtitleAutoLoad,
+        'hwdec': hwdec,
       };
 
   void applyJson(Map<String, Object?> j) {
@@ -125,6 +130,7 @@ class PlayerSettings {
     verticalLeftEnabled = j['verticalLeftEnabled'] as bool? ?? verticalLeftEnabled;
     verticalRightEnabled = j['verticalRightEnabled'] as bool? ?? verticalRightEnabled;
     subtitleAutoLoad = j['subtitleAutoLoad'] as bool? ?? subtitleAutoLoad;
+    hwdec = j['hwdec'] as String? ?? hwdec;
   }
 }
 

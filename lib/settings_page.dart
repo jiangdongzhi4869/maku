@@ -37,6 +37,13 @@ class _SettingsPageState extends State<SettingsPage> {
   final PlayerSettings _p = MakuStore.instance.player;
   SubtitleSettings get _s => _p.sub;
 
+  static const Map<String, String> _kHwdecLabels = {
+    'mediacodec': '硬解（MediaCodec）',
+    'mediacodec-copy': '硬解（拷贝到内存）',
+    'auto-safe': '自动选择',
+    'no': '软解（FFmpeg 内置）',
+  };
+
   void _update(VoidCallback change) {
     setState(change);
     MakuStore.instance.saveSettings();
@@ -261,6 +268,18 @@ class _SettingsPageState extends State<SettingsPage> {
               options: const [2, 4, 6, 8, 10, 15],
               label: (o) => '$o 秒',
               onPicked: (o) => _p.autoHideSeconds = o,
+            ),
+          ),
+          ListTile(
+            title: const Text('解码方式'),
+            subtitle: const Text('硬解用系统 MediaCodec，软解用 FFmpeg 内置；重开视频生效'),
+            trailing: Text(_kHwdecLabels[_p.hwdec] ?? _p.hwdec),
+            onTap: () => _pick<String>(
+              title: '解码方式',
+              current: _p.hwdec,
+              options: const ['mediacodec', 'mediacodec-copy', 'auto-safe', 'no'],
+              label: (o) => _kHwdecLabels[o] ?? o,
+              onPicked: (o) => _p.hwdec = o,
             ),
           ),
           const Divider(),
