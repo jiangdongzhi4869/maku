@@ -409,25 +409,26 @@ class _HomePageState extends State<HomePage> {
                           ),
                         ),
                       ),
-                      Positioned(
-                        top: 2,
-                        right: 2,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _toggleFavorite(v.path),
-                          child: Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: Icon(
-                              fav ? Icons.star : Icons.star_border,
-                              size: 14,
-                              color: fav ? Colors.amber : Colors.white,
-                              shadows: const [
-                                Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 1)),
-                              ],
+                      if (fav)
+                        Positioned(
+                          top: 2,
+                          right: 2,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _toggleFavorite(v.path),
+                            child: const Padding(
+                              padding: EdgeInsets.all(4),
+                              child: Icon(
+                                Icons.star,
+                                size: 14,
+                                color: Colors.amber,
+                                shadows: [
+                                  Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 1)),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 ),
