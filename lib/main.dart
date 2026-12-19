@@ -369,17 +369,16 @@ class _HomePageState extends State<HomePage> {
       separatorBuilder: (context, index) => const Divider(height: 1),
       itemBuilder: (context, index) {
         final v = visible[index];
-        final fav = _isFav(v.path);
         return ListTile(
           leading: ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: SizedBox(
-              width: 112,
-              height: 63,
+              width: 128,
+              height: 72,
               child: VideoThumbnail(
                 path: v.path,
                 portrait: v.height > v.width,
-                iconSize: 24,
+                iconSize: 28,
               ),
             ),
           ),
@@ -387,14 +386,6 @@ class _HomePageState extends State<HomePage> {
           subtitle: Text(
             '${formatDuration(Duration(milliseconds: v.durationMs))} · '
             '${formatBytes(v.sizeBytes)} · ${v.width}x${v.height}${_watchedSuffix(v)}',
-          ),
-          trailing: IconButton(
-            tooltip: fav ? '取消收藏' : '收藏',
-            icon: Icon(
-              fav ? Icons.star : Icons.star_border,
-              color: fav ? Colors.amber : null,
-            ),
-            onPressed: () => _toggleFavorite(v.path),
           ),
           onTap: () => _openPlayer(v, all),
         );
