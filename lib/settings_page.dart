@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'mpv.dart';
 import 'store.dart';
-import 'thumbnail_settings_page.dart';
 
 const Map<String, int> _kTextColors = {
   '白色': 0xFFFFFFFF,
@@ -45,6 +44,16 @@ class _SettingsPageState extends State<SettingsPage> {
     'auto-safe': '自动选择',
     'no': '软解（FFmpeg 内置）',
   };
+
+  static const Map<String, String> _kThumbStrategyLabels = {
+    'first': '首帧',
+    'position': '特定位置的帧',
+    'hybrid': '混合（智能）',
+  };
+
+  static const List<int> _kThumbPositionOptions = [
+    5, 10, 15, 20, 25, 30, 33, 40, 50, 60, 70, 80, 90,
+  ];
 
   void _update(VoidCallback change) {
     setState(change);
@@ -223,15 +232,35 @@ class _SettingsPageState extends State<SettingsPage> {
         children: [
           const _SectionHeader('视频库'),
           ListTile(
-            title: const Text('缩略图生成'),
-            subtitle: Text(thumbStrategySummary(_lib)),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () async {
-              await Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const ThumbnailSettingsPage()),
-              );
-              if (mounted) setState(() {});
-            },
+            title: const Text('缩略图生成策略'),
+            subtitle: const Text('首帧 / 特定位置的帧 / 混合（智能：首帧大部分为纯色时改用指定位置）；改完回首页刷新缩略图'),
+            trailing: Text(_kThumbStrategyLabels[_lib.thumbStrategy] ?? _lib.thumbStrategy),
+            onTap: () => _pick<String>(
+              title: '缩略图生成策略',
+              current: _lib.thumbStrategy,
+              options: const ['first', 'position', 'hybrid'],
+              label: (o) => _kThumbStrategyLabels[o] ?? o,
+              onPicked: (o) {
+                _lib.thumbStrategy = o;
+                MakuStore.instance.saveLibrary();
+              },
+            ),
+          ),
+          ListTile(
+            title: const Text('缩略图帧位置'),
+            subtitle: const Text('取视频时长百分之多少处的画面（首帧策略下无效）'),
+            enabled: _lib.thumbStrategy != 'first',
+            trailing: Text('${(_lib.thumbPosition * 100).round()}%'),
+            onTap: () => _pick<int>(
+              title: '缩略图帧位置',
+              current: (_lib.thumbPosition * 100).round(),
+              options: _kThumbPositionOptions,
+              label: (o) => '$o%',
+              onPicked: (o) {
+                _lib.thumbPosition = o / 100.0;
+                MakuStore.instance.saveLibrary();
+              },
+            ),
           ),
           SwitchListTile(
             title: const Text('显示隐藏视频（.nomedia 目录、隐藏文件）'),
