@@ -221,10 +221,23 @@ class _HomePageState extends State<HomePage> {
     return list;
   }
 
-  String _watchedSuffix(VideoItem v) {
+  static String _clock(int seconds) {
+    final s = seconds < 0 ? 0 : seconds;
+    final h = s ~/ 3600;
+    final m = (s % 3600) ~/ 60;
+    final sec = s % 60;
+    String two(int n) => n.toString().padLeft(2, '0');
+    return h > 0 ? '$h:${two(m)}:${two(sec)}' : '${two(m)}:${two(sec)}';
+  }
+
+  /// "watched / total" label drawn on the thumbnail, e.g. 00:12/01:00.
+  String _thumbTimeLabel(VideoItem v) {
     final entry = MakuStore.instance.history[v.path];
-    if (entry == null || entry.position <= 1) return '';
-    return ' · 看到 ${formatDuration(Duration(milliseconds: (entry.position * 1000).round()))}';
+    final total = v.durationMs ~/ 1000;
+    var watched = entry == null ? 0 : entry.position.floor();
+    if (watched < 0) watched = 0;
+    if (total > 0 && watched > total) watched = total;
+    return '${_clock(watched)}/${_clock(total)}';
   }
 
   @override
@@ -392,6 +405,7 @@ class _HomePageState extends State<HomePage> {
                             path: v.path,
                             portrait: v.height > v.width,
                             iconSize: 28,
+                            overlayText: _thumbTimeLabel(v),
                           ),
                         ),
                       ),
@@ -429,7 +443,7 @@ class _HomePageState extends State<HomePage> {
                       const SizedBox(height: 2),
                       Text(
                         '${formatDuration(Duration(milliseconds: v.durationMs))} · '
-                        '${formatBytes(v.sizeBytes)} · ${v.width}x${v.height}${_watchedSuffix(v)}',
+                        '${formatBytes(v.sizeBytes)} · ${v.width}x${v.height}',
                         style: theme.textTheme.bodyMedium
                             ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                       ),
@@ -482,6 +496,7 @@ class _HomePageState extends State<HomePage> {
                       path: v.path,
                       portrait: v.height > v.width,
                       iconSize: 44,
+                      overlayText: _thumbTimeLabel(v),
                     ),
                   ),
                   Positioned(
@@ -515,7 +530,7 @@ class _HomePageState extends State<HomePage> {
                   const SizedBox(height: 4),
                   Text(
                     '${formatDuration(Duration(milliseconds: v.durationMs))} · '
-                    '${formatBytes(v.sizeBytes)}${_watchedSuffix(v)}',
+                    '${formatBytes(v.sizeBytes)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context)

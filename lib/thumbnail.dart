@@ -32,6 +32,7 @@ class VideoThumbnail extends StatelessWidget {
     required this.path,
     this.portrait = false,
     this.iconSize = 32,
+    this.overlayText,
   });
 
   final String path;
@@ -39,6 +40,9 @@ class VideoThumbnail extends StatelessWidget {
   /// Portrait videos are letterboxed (like Reex); landscape ones fill the box.
   final bool portrait;
   final double iconSize;
+
+  /// Optional small label drawn in the bottom-left corner (watched/total time).
+  final String? overlayText;
 
   @override
   Widget build(BuildContext context) {
@@ -53,21 +57,43 @@ class VideoThumbnail extends StatelessWidget {
         ),
       ),
     );
-    return FutureBuilder<String?>(
-      future: VideoThumbnails.instance.pathFor(path),
-      builder: (context, snapshot) {
-        final file = snapshot.data;
-        if (file == null) return placeholder;
-        return ColoredBox(
-          color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
-          child: Image.file(
-            File(file),
-            fit: portrait ? BoxFit.contain : BoxFit.cover,
-            gaplessPlayback: true,
-            errorBuilder: (context, error, stackTrace) => placeholder,
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        FutureBuilder<String?>(
+          future: VideoThumbnails.instance.pathFor(path),
+          builder: (context, snapshot) {
+            final file = snapshot.data;
+            if (file == null) return placeholder;
+            return ColoredBox(
+              color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+              child: Image.file(
+                File(file),
+                fit: portrait ? BoxFit.contain : BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (context, error, stackTrace) => placeholder,
+              ),
+            );
+          },
+        ),
+        if (overlayText != null)
+          Positioned(
+            left: 5,
+            bottom: 3,
+            child: Text(
+              overlayText!,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                height: 1.0,
+                fontWeight: FontWeight.w500,
+                shadows: [
+                  Shadow(color: Colors.black87, blurRadius: 3, offset: Offset(0, 1)),
+                ],
+              ),
+            ),
           ),
-        );
-      },
+      ],
     );
   }
 }
