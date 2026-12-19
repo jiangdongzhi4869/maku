@@ -409,26 +409,27 @@ class _HomePageState extends State<HomePage> {
                           ),
                         ),
                       ),
-                      if (fav)
-                        Positioned(
-                          top: 2,
-                          right: 2,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => _toggleFavorite(v.path),
-                            child: const Padding(
-                              padding: EdgeInsets.all(4),
-                              child: Icon(
-                                Icons.star,
-                                size: 14,
-                                color: Colors.amber,
-                                shadows: [
-                                  Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 1)),
-                                ],
-                              ),
+                      Positioned(
+                        top: 2,
+                        right: 2,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _toggleFavorite(v.path),
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(
+                              fav ? Icons.star : Icons.star_border,
+                              size: 14,
+                              color: fav ? Colors.amber : Colors.white,
+                              shadows: fav
+                                  ? const [
+                                      Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 1)),
+                                    ]
+                                  : null,
                             ),
                           ),
                         ),
+                      ),
                     ],
                   ),
                 ),
@@ -513,9 +514,11 @@ class _HomePageState extends State<HomePage> {
                         fav ? Icons.star : Icons.star_border,
                         size: 22,
                         color: fav ? Colors.amber : Colors.white70,
-                        shadows: const [
-                          Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 1)),
-                        ],
+                        shadows: fav
+                            ? const [
+                                Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 1)),
+                              ]
+                            : null,
                       ),
                       onPressed: () => _toggleFavorite(v.path),
                     ),
