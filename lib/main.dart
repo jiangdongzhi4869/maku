@@ -530,13 +530,13 @@ class _HomePageState extends State<HomePage> {
     const scrim = Color(0x59000000); // black 35%, same as Reex
     const titleStyle = TextStyle(
       color: Colors.white,
-      fontSize: 13,
+      fontSize: 11,
       height: 1.25,
       fontWeight: FontWeight.w400,
     );
     const metaStyle = TextStyle(
       color: Colors.white,
-      fontSize: 13,
+      fontSize: 11,
       height: 1.25,
       fontWeight: FontWeight.w400,
     );
