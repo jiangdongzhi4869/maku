@@ -447,7 +447,6 @@ class _HomePageState extends State<HomePage> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${formatDuration(Duration(milliseconds: v.durationMs))} · '
                         '${formatBytes(v.sizeBytes)} · ${v.width}x${v.height}',
                         style: theme.textTheme.bodyMedium
                             ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
@@ -539,8 +538,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '${formatDuration(Duration(milliseconds: v.durationMs))} · '
-                    '${formatBytes(v.sizeBytes)}',
+                    formatBytes(v.sizeBytes),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context)
