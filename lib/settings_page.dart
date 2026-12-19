@@ -222,8 +222,8 @@ class _SettingsPageState extends State<SettingsPage> {
         children: [
           const _SectionHeader('视频库'),
           SwitchListTile(
-            title: const Text('显示 .nomedia 目录中的视频'),
-            subtitle: const Text('系统默认隐藏带 .nomedia 的文件夹；打开后需授予「所有文件访问权限」，直接遍历存储把这些视频也列出来'),
+            title: const Text('显示隐藏视频（.nomedia 目录、隐藏文件）'),
+            subtitle: const Text('系统默认隐藏带 .nomedia 的文件夹和以 . 开头的文件（如回收站里的 .trashed-…）；打开后需授予「所有文件访问权限」，直接遍历存储把这些视频也列出来'),
             value: _lib.showNoMedia,
             onChanged: (v) async {
               _update(() => _lib.showNoMedia = v);
@@ -233,7 +233,7 @@ class _SettingsPageState extends State<SettingsPage> {
               if (await MakuMpv.instance.hasAllFilesAccess()) return;
               await MakuMpv.instance.requestAllFilesAccess();
               messenger.showSnackBar(
-                const SnackBar(content: Text('请在这里开启 Maku 的「所有文件访问」权限，返回首页后即可扫描 .nomedia 目录')),
+                const SnackBar(content: Text('请在这里开启 Maku 的「所有文件访问」权限，返回首页后即可扫描隐藏视频')),
               );
             },
           ),

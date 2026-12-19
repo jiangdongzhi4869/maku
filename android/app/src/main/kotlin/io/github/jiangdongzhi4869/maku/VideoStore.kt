@@ -76,9 +76,11 @@ object VideoStore {
     }
 
     /**
-     * Walks shared storage looking for video files inside directories that
-     * contain a `.nomedia` file (or live below one). MediaStore never indexes
-     * those, so the only way to list them is to read the file system directly.
+     * Walks shared storage looking for video files that MediaStore never
+     * indexes: everything inside directories marked by a `.nomedia` file and
+     * hidden files/directories (names starting with `.`, e.g. the `.trashed-*`
+     * files MIUI's recycle bin leaves in place). With "all files access" the
+     * raw file system listing is the only way to see them.
      */
     private fun scanNoMediaDirs(known: Set<String>): List<Map<String, Any>> {
         val out = ArrayList<Map<String, Any>>()
@@ -93,7 +95,7 @@ object VideoStore {
         } ?: return out
         for (d in top) {
             if (!d.isDirectory || d.name in skipNames) continue
-            stack.addLast(Pair(d, File(d, ".nomedia").exists()))
+            stack.addLast(Pair(d, isHiddenName(d.name) || File(d, ".nomedia").exists()))
         }
         var visitedDirs = 0
         var found = 0
@@ -109,8 +111,8 @@ object VideoStore {
             for (f in children) {
                 if (f.isDirectory) {
                     if (f.name in skipNames || !f.canRead()) continue
-                    stack.addLast(Pair(f, hidden))
-                } else if (hidden) {
+                    stack.addLast(Pair(f, hidden || isHiddenName(f.name)))
+                } else if (hidden || isHiddenName(f.name)) {
                     val ext = f.extension.lowercase()
                     if (ext !in kVideoExts) continue
                     val path = f.absolutePath
@@ -125,6 +127,17 @@ object VideoStore {
         return out
     }
 
+    /** Files / directories whose name starts with `.` are hidden from MediaStore. */
+    private fun isHiddenName(name: String): Boolean = name.startsWith(".")
+
+    /** MIUI's recycle bin renames deleted files to `.trashed-<timestamp>-<name>`. */
+    private val kTrashedPrefix = Regex("^\\.trashed-\\d+-")
+
+    private fun displayName(fileName: String): String {
+        val m = kTrashedPrefix.find(fileName) ?: return fileName
+        return fileName.substring(m.range.last + 1)
+    }
+
     /** Builds a library entry (duration / display size) for a file outside MediaStore. */
     private fun probeFile(f: File): Map<String, Any>? {
         val r = MediaMetadataRetriever()
@@ -137,7 +150,7 @@ object VideoStore {
             val rotated = rot % 180 != 0
             mapOf(
                 "path" to f.absolutePath,
-                "name" to f.name,
+                "name" to displayName(f.name),
                 "durationMs" to dur,
                 "size" to f.length(),
                 "width" to (if (rotated) h else w),
