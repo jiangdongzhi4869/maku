@@ -445,6 +445,8 @@ class _HomePageState extends State<HomePage> {
                                 portrait: v.height > v.width,
                                 iconSize: 28,
                                 overlayText: _thumbTimeLabel(v),
+                                strategy: _lib.thumbStrategy,
+                                position: _lib.thumbPosition,
                               ),
                               Positioned(
                                 left: 0,
@@ -568,6 +570,8 @@ class _HomePageState extends State<HomePage> {
                   portrait: v.height > v.width,
                   contain: true,
                   iconSize: 40,
+                  strategy: _lib.thumbStrategy,
+                  position: _lib.thumbPosition,
                 ),
                 Positioned(
                   top: 0,

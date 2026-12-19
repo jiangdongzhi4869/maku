@@ -178,6 +178,8 @@ class MainActivity : FlutterActivity() {
                 "thumbnail" -> Thumbnails.request(
                     applicationContext,
                     call.argument<String>("path") ?: "",
+                    call.argument<String>("strategy") ?: "position",
+                    call.argument<Double>("position") ?: 0.5,
                     result,
                 )
                 "hasAllFilesAccess" -> {

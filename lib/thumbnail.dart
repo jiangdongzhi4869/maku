@@ -13,10 +13,19 @@ class VideoThumbnails {
 
   final Map<String, Future<String?>> _cache = {};
 
-  Future<String?> pathFor(String videoPath) {
-    return _cache.putIfAbsent(videoPath, () async {
+  Future<String?> pathFor(
+    String videoPath, {
+    String strategy = 'position',
+    double position = 0.5,
+  }) {
+    final variant = '$strategy@${(position * 1000).round()}';
+    return _cache.putIfAbsent('$videoPath|$variant', () async {
       try {
-        return await MakuMpv.instance.thumbnail(videoPath);
+        return await MakuMpv.instance.thumbnail(
+          videoPath,
+          strategy: strategy,
+          position: position,
+        );
       } catch (_) {
         return null;
       }
@@ -34,6 +43,8 @@ class VideoThumbnail extends StatelessWidget {
     this.contain = false,
     this.iconSize = 32,
     this.overlayText,
+    this.strategy = 'position',
+    this.position = 0.5,
   });
 
   final String path;
@@ -44,6 +55,10 @@ class VideoThumbnail extends StatelessWidget {
   /// Always letterbox (used by the Reex-style grid cards).
   final bool contain;
   final double iconSize;
+
+  /// Frame selection for the native thumbnail generator.
+  final String strategy;
+  final double position;
 
   /// Optional small label drawn in the bottom-left corner (watched/total time).
   final String? overlayText;
@@ -65,7 +80,11 @@ class VideoThumbnail extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         FutureBuilder<String?>(
-          future: VideoThumbnails.instance.pathFor(path),
+          future: VideoThumbnails.instance.pathFor(
+            path,
+            strategy: strategy,
+            position: position,
+          ),
           builder: (context, snapshot) {
             final file = snapshot.data;
             if (file == null) return placeholder;

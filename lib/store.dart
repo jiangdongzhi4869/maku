@@ -201,6 +201,12 @@ class LibrarySettings {
   /// Also list videos inside folders marked with a `.nomedia` file (MediaStore
   /// hides those; requires a direct file system walk).
   bool showNoMedia = false;
+
+  /// Thumbnail frame strategy: 'first' | 'position' | 'hybrid'.
+  String thumbStrategy = 'position';
+
+  /// Fraction of the video duration (0..1) used by 'position' / 'hybrid'.
+  double thumbPosition = 0.5;
   final Set<String> favorites = <String>{};
 
   Map<String, Object?> toJson() => {
@@ -208,6 +214,8 @@ class LibrarySettings {
         'sortKey': sortKey,
         'favoritesOnly': favoritesOnly,
         'showNoMedia': showNoMedia,
+        'thumbStrategy': thumbStrategy,
+        'thumbPosition': thumbPosition,
         'favorites': favorites.toList(),
       };
 
@@ -216,6 +224,8 @@ class LibrarySettings {
     sortKey = j['sortKey'] as String? ?? sortKey;
     favoritesOnly = j['favoritesOnly'] as bool? ?? favoritesOnly;
     showNoMedia = j['showNoMedia'] as bool? ?? showNoMedia;
+    thumbStrategy = j['thumbStrategy'] as String? ?? thumbStrategy;
+    thumbPosition = (j['thumbPosition'] as num?)?.toDouble() ?? thumbPosition;
     final fav = j['favorites'];
     if (fav is List) {
       favorites

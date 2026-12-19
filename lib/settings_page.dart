@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'mpv.dart';
 import 'store.dart';
+import 'thumbnail_settings_page.dart';
 
 const Map<String, int> _kTextColors = {
   '白色': 0xFFFFFFFF,
@@ -221,6 +222,17 @@ class _SettingsPageState extends State<SettingsPage> {
       body: ListView(
         children: [
           const _SectionHeader('视频库'),
+          ListTile(
+            title: const Text('缩略图生成'),
+            subtitle: Text(thumbStrategySummary(_lib)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              await Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const ThumbnailSettingsPage()),
+              );
+              if (mounted) setState(() {});
+            },
+          ),
           SwitchListTile(
             title: const Text('显示隐藏视频（.nomedia 目录、隐藏文件）'),
             subtitle: const Text('系统默认隐藏带 .nomedia 的文件夹和以 . 开头的文件（如回收站里的 .trashed-…）；打开后需授予「所有文件访问权限」，直接遍历存储把这些视频也列出来'),
