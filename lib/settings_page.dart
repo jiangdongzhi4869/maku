@@ -496,6 +496,14 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
           subtitle: const Text('内置 MiSans 字体由小米科技有限责任公司（Xiaomi）提供，依据《MiSans 字体知识产权许可协议》免费使用'),
           onTap: _showMiSansLicense,
         ),
+        ListTile(
+          title: const Text('权限与隐私'),
+          subtitle: const Text('Maku 申请的系统权限及用途'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const _PermissionsPage()),
+          ),
+        ),
       ],
     );
   }
@@ -545,6 +553,82 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Third-level page under 关于: explains the permissions Maku requests and
+/// how local data is handled.
+class _PermissionsPage extends StatelessWidget {
+  const _PermissionsPage();
+
+  static const List<(IconData, String, String)> _permissions = [
+    (
+      Icons.video_library_outlined,
+      '读取视频（READ_MEDIA_VIDEO / READ_EXTERNAL_STORAGE）',
+      '用于扫描并列出本机存储中的视频文件。首次进入首页时申请；Android 12 及以下使用 READ_EXTERNAL_STORAGE。拒绝后无法显示本地视频，可随时在系统设置中重新授权。',
+    ),
+    (
+      Icons.folder_open_outlined,
+      '所有文件访问权限（MANAGE_EXTERNAL_STORAGE）',
+      '仅在你打开「显示隐藏视频（.nomedia 目录、隐藏文件）」开关时才会跳转申请。系统默认不会把带 .nomedia 的文件夹、以 . 开头的隐藏文件（例如回收站里的 .trashed-… 视频）列给应用，需要该权限直接遍历存储才能找到它们。不打开该开关则不会申请。',
+    ),
+    (
+      Icons.photo_camera_outlined,
+      '写入外部存储（WRITE_EXTERNAL_STORAGE，仅 Android 9 及以下）',
+      '用于把播放器截图保存到相册的 Pictures/Maku 目录；Android 10 及以上通过系统媒体库保存，无需该权限。',
+    ),
+    (
+      Icons.lan_outlined,
+      '网络访问（INTERNET）',
+      '用于播放网络视频直链、IPTV 播放列表，以及连接你自行添加的 SMB / FTP / WebDAV 网络源。网络请求只发往你指定的地址，Maku 不会上传本地视频或个人数据。',
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('权限与隐私')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+            child: Text(
+              '应用申请的权限',
+              style: theme.textTheme.labelLarge?.copyWith(color: cs.primary),
+            ),
+          ),
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final entry in _permissions) ...[
+                  ListTile(
+                    leading: Icon(entry.$1),
+                    title: Text(entry.$2),
+                    subtitle: Text(entry.$3),
+                  ),
+                  if (entry != _permissions.last) const Divider(height: 1),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              '隐私说明\n'
+              'Maku 不需要账号登录，不包含广告或数据统计组件，不会收集或上传你的个人信息。'
+              '播放记录、收藏、设置和缩略图都只保存在本机（应用私有目录或缓存目录），卸载应用即会清除。',
+              style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+            ),
           ),
         ],
       ),
