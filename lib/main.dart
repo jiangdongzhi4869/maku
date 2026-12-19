@@ -536,7 +536,6 @@ class _HomePageState extends State<HomePage> {
     final fav = _isFav(v.path);
     final progress = _watchedFraction(v);
     final showResolution = v.width > 0 && v.height > 0;
-    const scrim = Color(0x59000000); // black 35%, same as Reex
     const titleStyle = TextStyle(
       color: Colors.white,
       fontSize: 11,
@@ -574,16 +573,13 @@ class _HomePageState extends State<HomePage> {
                   top: 0,
                   left: 0,
                   right: 0,
-                  child: ColoredBox(
-                    color: scrim,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Text(
-                        v.name,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: titleStyle,
-                      ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Text(
+                      v.name,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: titleStyle,
                     ),
                   ),
                 ),
@@ -596,34 +592,31 @@ class _HomePageState extends State<HomePage> {
                   left: 0,
                   right: 0,
                   bottom: 0,
-                  child: ColoredBox(
-                    color: scrim,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: Row(
-                            children: [
-                              Text(_thumbTimeLabel(v), style: metaStyle),
-                              const Spacer(),
-                              if (showResolution)
-                                Text('${v.width}x${v.height}', style: metaStyle),
-                            ],
-                          ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Row(
+                          children: [
+                            Text(_thumbTimeLabel(v), style: metaStyle),
+                            const Spacer(),
+                            if (showResolution)
+                              Text('${v.width}x${v.height}', style: metaStyle),
+                          ],
                         ),
-                        SizedBox(
-                          height: 3.5,
-                          width: double.infinity,
-                          child: FractionallySizedBox(
-                            alignment: Alignment.centerLeft,
-                            widthFactor: progress,
-                            child: ColoredBox(color: cs.primary),
-                          ),
+                      ),
+                      SizedBox(
+                        height: 3.5,
+                        width: double.infinity,
+                        child: FractionallySizedBox(
+                          alignment: Alignment.centerLeft,
+                          widthFactor: progress,
+                          child: ColoredBox(color: cs.primary),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ],
