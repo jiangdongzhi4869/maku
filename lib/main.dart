@@ -463,7 +463,7 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
           SizedBox(
-            height: 122,
+            height: 63,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -477,59 +477,68 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Future<void> _removeRecent(String path) async {
+    await MakuStore.instance.removeHistory(path);
+    if (mounted) setState(() {});
+  }
+
   Widget _recentCard(BuildContext context, VideoItem v, List<VideoItem> all) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    const width = 148.0;
+    final cs = Theme.of(context).colorScheme;
+    const width = 112.0;
     return SizedBox(
       width: width,
+      height: width * 9 / 16,
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: () => _openPlayer(v, all),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: SizedBox(
-                width: width,
-                height: width * 9 / 16,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    VideoThumbnail(
-                      path: v.path,
-                      portrait: v.height > v.width,
-                      iconSize: 28,
-                      overlayText: _thumbTimeLabel(v),
-                      strategy: _lib.thumbStrategy,
-                      position: _lib.thumbPosition,
+        onLongPress: () => _removeRecent(v.path),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              VideoThumbnail(
+                path: v.path,
+                portrait: v.height > v.width,
+                iconSize: 24,
+                overlayText: _thumbTimeLabel(v),
+                strategy: _lib.thumbStrategy,
+                position: _lib.thumbPosition,
+              ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(5, 4, 5, 0),
+                  child: Text(
+                    v.name,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      height: 1.25,
+                      fontWeight: FontWeight.w400,
                     ),
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: SizedBox(
-                        height: 3.5,
-                        child: FractionallySizedBox(
-                          alignment: Alignment.centerLeft,
-                          widthFactor: _watchedFraction(v),
-                          child: ColoredBox(color: cs.primary),
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              v.name,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(fontSize: 12, height: 1.25),
-            ),
-          ],
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: SizedBox(
+                  height: 3.5,
+                  child: FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: _watchedFraction(v),
+                    child: ColoredBox(color: cs.primary),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
