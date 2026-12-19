@@ -565,8 +565,6 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
 class _PermissionsPage extends StatelessWidget {
   const _PermissionsPage();
 
-  static const String _issuesUrl = 'https://github.com/jiangdongzhi4869/maku/issues';
-
   static const List<(IconData, String, String)> _permissions = [
     (
       Icons.video_library_outlined,
@@ -625,16 +623,6 @@ class _PermissionsPage extends StatelessWidget {
       '内置字幕字体，由小米科技有限责任公司提供，依据《MiSans 字体知识产权许可协议》使用',
     ),
   ];
-
-  Future<void> _openIssues(BuildContext context) async {
-    try {
-      await MakuMpv.instance.openUrl(_issuesUrl);
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('无法打开链接：$e')));
-      }
-    }
-  }
 
   Widget _heading(BuildContext context, String title) {
     final theme = Theme.of(context);
@@ -757,31 +745,6 @@ class _PermissionsPage extends StatelessWidget {
             '管理网络源：在网络页删除对应条目，其保存在本机的地址和账号信息会一并删除。',
             '相册截图：截图保存在系统相册中，需要你在相册里手动删除。',
           ]),
-          _heading(context, '说明更新与联系方式'),
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '本说明会随 Maku 功能变化而更新，最新内容以本页为准；如有重大变更，会在应用内提示。\n\n如有疑问、建议或隐私相关问题，可通过 GitHub Issues 反馈。',
-                    style: componentStyle,
-                  ),
-                  const SizedBox(height: 4),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: () => _openIssues(context),
-                      icon: const Icon(Icons.open_in_new, size: 18),
-                      label: const Text('在 GitHub 上反馈'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ],
       ),
     );
