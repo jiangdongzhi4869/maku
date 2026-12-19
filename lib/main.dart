@@ -398,19 +398,15 @@ class _HomePageState extends State<HomePage> {
                       Positioned(
                         top: 2,
                         right: 2,
-                        child: Material(
-                          color: Colors.black.withValues(alpha: 0.45),
-                          shape: const CircleBorder(),
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            onTap: () => _toggleFavorite(v.path),
-                            child: Padding(
-                              padding: const EdgeInsets.all(4),
-                              child: Icon(
-                                fav ? Icons.star : Icons.star_border,
-                                size: 14,
-                                color: fav ? Colors.amber : Colors.white70,
-                              ),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _toggleFavorite(v.path),
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(
+                              fav ? Icons.star : Icons.star_border,
+                              size: 14,
+                              color: fav ? Colors.amber : Colors.white,
                             ),
                           ),
                         ),
