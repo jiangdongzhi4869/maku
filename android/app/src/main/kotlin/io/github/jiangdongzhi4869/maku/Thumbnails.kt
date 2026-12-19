@@ -17,11 +17,11 @@ import kotlin.math.roundToInt
 /**
  * On-demand video thumbnails. Decodes the exact frame at the middle of the
  * video (same frame Reex picks) with the system MediaMetadataRetriever and
- * caches it as a JPEG (longest side <= 640 px) under cacheDir/thumbnails.
+ * caches it as a JPEG (longest side <= 480 px) under cacheDir/thumbnails.
  */
 object Thumbnails {
     private const val TAG = "maku"
-    private const val MAX_SIDE = 640
+    private const val MAX_SIDE = 480
     private const val JPEG_QUALITY = 85
     private const val FRAME_FRACTION = 0.5
 
@@ -50,7 +50,7 @@ object Thumbnails {
         val source = File(path)
         if (!source.isFile) return null
         val dir = File(context.cacheDir, "thumbnails").apply { mkdirs() }
-        val key = sha1("$path|${source.length()}|${source.lastModified()}|$MAX_SIDE|v2")
+        val key = sha1("$path|${source.length()}|${source.lastModified()}|$MAX_SIDE|v3")
         val out = File(dir, "$key.jpg")
         if (out.isFile && out.length() > 0) return out
 
