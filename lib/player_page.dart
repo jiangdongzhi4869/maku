@@ -821,18 +821,22 @@ class _PlayerPageState extends State<PlayerPage> {
     'fit': '适应屏幕',
     'fill': '铺满屏幕（裁剪）',
     'stretch': '拉伸',
+    'unscaled': '禁止缩放（原始像素）',
     '16:9': '16:9',
     '4:3': '4:3',
     '1:1': '1:1',
   };
 
   /// Pushes the video sizing mode to mpv: fit (default), fill/crop via
-  /// panscan, stretch via keepaspect=no, or a forced aspect ratio.
+  /// panscan, stretch via keepaspect=no, unscaled 1:1 pixels via
+  /// video-unscaled, or a forced aspect ratio.
   Future<void> _applyVideoScale() async {
     final m = _p.scaleMode;
     final forced = m == '16:9' || m == '4:3' || m == '1:1';
     await MakuMpv.instance.setProperty('options/keepaspect', m == 'stretch' ? 'no' : 'yes');
     await MakuMpv.instance.setProperty('options/panscan', m == 'fill' ? '1.0' : '0.0');
+    await MakuMpv.instance
+        .setProperty('options/video-unscaled', m == 'unscaled' ? 'yes' : 'no');
     await MakuMpv.instance
         .setProperty('options/video-aspect-override', forced ? m : 'no');
   }
