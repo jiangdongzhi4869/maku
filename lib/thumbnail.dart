@@ -70,7 +70,8 @@ class VideoThumbnail extends StatelessWidget {
             final file = snapshot.data;
             if (file == null) return placeholder;
             return ColoredBox(
-              color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+              // Letterbox bars (portrait in list, contain in grid) are black.
+              color: Colors.black,
               child: Image.file(
                 File(file),
                 fit: (portrait || contain) ? BoxFit.contain : BoxFit.cover,
