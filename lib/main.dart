@@ -240,6 +240,36 @@ class _HomePageState extends State<HomePage> {
     return '${_clock(watched)}/${_clock(total)}';
   }
 
+  /// Vertical position of the favorite star as a fraction of the thumbnail
+  /// height (same proportion in list thumbnails and grid cards), right edge.
+  static const double _kStarHeightFraction = 0.635;
+
+  /// 14dp star centered in a 32dp touch target, right-aligned inside the
+  /// thumbnail. Favorited = amber filled with a 1px shadow; otherwise a plain
+  /// white outline star without shadow.
+  Widget _starButton(VideoItem v, bool fav) {
+    return SizedBox(
+      width: 32,
+      height: 32,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _toggleFavorite(v.path),
+        child: Center(
+          child: Icon(
+            fav ? Icons.star : Icons.star_border,
+            size: 14,
+            color: fav ? Colors.amber : Colors.white,
+            shadows: fav
+                ? const [
+                    Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 1)),
+                  ]
+                : null,
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Fraction of the video already watched (0..1), for the progress line.
   double _watchedFraction(VideoItem v) {
     final entry = MakuStore.instance.history[v.path];
@@ -439,25 +469,9 @@ class _HomePageState extends State<HomePage> {
                         ),
                       ),
                       Positioned(
-                        top: 2,
-                        right: 2,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _toggleFavorite(v.path),
-                          child: Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: Icon(
-                              fav ? Icons.star : Icons.star_border,
-                              size: 14,
-                              color: fav ? Colors.amber : Colors.white,
-                              shadows: fav
-                                  ? const [
-                                      Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 1)),
-                                    ]
-                                  : null,
-                            ),
-                          ),
-                        ),
+                        right: 0,
+                        top: 72 * _kStarHeightFraction - 16,
+                        child: _starButton(v, fav),
                       ),
                     ],
                   ),
@@ -548,91 +562,78 @@ class _HomePageState extends State<HomePage> {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => _openPlayer(v, all),
-        child: AspectRatio(
-          aspectRatio: 1.92,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              VideoThumbnail(
-                path: v.path,
-                portrait: v.height > v.width,
-                contain: true,
-                iconSize: 40,
-              ),
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: ColoredBox(
-                  color: scrim,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 0, 34, 0),
-                    child: Text(
-                      v.name,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: titleStyle,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final starTop =
+                (constraints.maxHeight * _kStarHeightFraction - 16).clamp(0.0, constraints.maxHeight - 32);
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                VideoThumbnail(
+                  path: v.path,
+                  portrait: v.height > v.width,
+                  contain: true,
+                  iconSize: 40,
+                ),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: ColoredBox(
+                    color: scrim,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Text(
+                        v.name,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: titleStyle,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              Positioned(
-                top: 2,
-                right: 2,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _toggleFavorite(v.path),
-                  child: Padding(
-                    padding: const EdgeInsets.all(6),
-                    child: Icon(
-                      fav ? Icons.star : Icons.star_border,
-                      size: 18,
-                      color: fav ? Colors.amber : Colors.white,
-                      shadows: fav
-                          ? const [
-                              Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 1)),
-                            ]
-                          : null,
+                Positioned(
+                  right: 0,
+                  top: starTop,
+                  child: _starButton(v, fav),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: ColoredBox(
+                    color: scrim,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Row(
+                            children: [
+                              Text(_thumbTimeLabel(v), style: metaStyle),
+                              const Spacer(),
+                              if (showResolution)
+                                Text('${v.width}x${v.height}', style: metaStyle),
+                            ],
+                          ),
+                        ),
+                        SizedBox(
+                          height: 3.5,
+                          width: double.infinity,
+                          child: FractionallySizedBox(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: progress,
+                            child: ColoredBox(color: cs.primary),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: ColoredBox(
-                  color: scrim,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Row(
-                          children: [
-                            Text(_thumbTimeLabel(v), style: metaStyle),
-                            const Spacer(),
-                            if (showResolution)
-                              Text('${v.width}x${v.height}', style: metaStyle),
-                          ],
-                        ),
-                      ),
-                      SizedBox(
-                        height: 3.5,
-                        width: double.infinity,
-                        child: FractionallySizedBox(
-                          alignment: Alignment.centerLeft,
-                          widthFactor: progress,
-                          child: ColoredBox(color: cs.primary),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
+              ],
+            );
+          },
         ),
       ),
     );
