@@ -259,11 +259,6 @@ class _HomePageState extends State<HomePage> {
             fav ? Icons.star : Icons.star_border,
             size: 14,
             color: fav ? Colors.amber : Colors.white,
-            shadows: fav
-                ? const [
-                    Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 1)),
-                  ]
-                : null,
           ),
         ),
       ),
