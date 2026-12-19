@@ -240,6 +240,17 @@ class _HomePageState extends State<HomePage> {
     return '${_clock(watched)}/${_clock(total)}';
   }
 
+  /// Fraction of the video already watched (0..1), for the progress line.
+  double _watchedFraction(VideoItem v) {
+    final entry = MakuStore.instance.history[v.path];
+    final total = v.durationMs ~/ 1000;
+    if (total <= 0) return 0;
+    var watched = entry == null ? 0 : entry.position.floor();
+    if (watched < 0) watched = 0;
+    if (watched > total) watched = total;
+    return watched / total;
+  }
+
   @override
   Widget build(BuildContext context) {
     final filterActive = _lib.favoritesOnly || _lib.sortKey != 'name';
@@ -401,11 +412,29 @@ class _HomePageState extends State<HomePage> {
                       Positioned.fill(
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(8),
-                          child: VideoThumbnail(
-                            path: v.path,
-                            portrait: v.height > v.width,
-                            iconSize: 28,
-                            overlayText: _thumbTimeLabel(v),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              VideoThumbnail(
+                                path: v.path,
+                                portrait: v.height > v.width,
+                                iconSize: 28,
+                                overlayText: _thumbTimeLabel(v),
+                              ),
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                child: SizedBox(
+                                  height: 3.5,
+                                  child: FractionallySizedBox(
+                                    alignment: Alignment.centerLeft,
+                                    widthFactor: _watchedFraction(v),
+                                    child: ColoredBox(color: theme.colorScheme.primary),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -492,12 +521,7 @@ class _HomePageState extends State<HomePage> {
   Widget _gridItem(BuildContext context, VideoItem v, List<VideoItem> all) {
     final cs = Theme.of(context).colorScheme;
     final fav = _isFav(v.path);
-    final entry = MakuStore.instance.history[v.path];
-    final total = v.durationMs ~/ 1000;
-    var watched = entry == null ? 0 : entry.position.floor();
-    if (watched < 0) watched = 0;
-    if (total > 0 && watched > total) watched = total;
-    final progress = total > 0 ? (watched / total).clamp(0.0, 1.0) : 0.0;
+    final progress = _watchedFraction(v);
     final showResolution = v.width > 0 && v.height > 0;
     const scrim = Color(0x59000000); // black 35%, same as Reex
     const titleStyle = TextStyle(

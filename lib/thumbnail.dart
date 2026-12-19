@@ -84,7 +84,7 @@ class VideoThumbnail extends StatelessWidget {
         if (overlayText != null)
           Positioned(
             left: 5,
-            bottom: 3,
+            bottom: 5,
             child: Text(
               overlayText!,
               style: const TextStyle(
