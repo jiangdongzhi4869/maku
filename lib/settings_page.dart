@@ -35,6 +35,7 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   final HistorySettings _h = MakuStore.instance.settings;
   final PlayerSettings _p = MakuStore.instance.player;
+  final LibrarySettings _lib = MakuStore.instance.library;
   SubtitleSettings get _s => _p.sub;
 
   static const Map<String, String> _kHwdecLabels = {
@@ -219,6 +220,24 @@ class _SettingsPageState extends State<SettingsPage> {
       appBar: AppBar(title: const Text('设置')),
       body: ListView(
         children: [
+          const _SectionHeader('视频库'),
+          SwitchListTile(
+            title: const Text('显示 .nomedia 目录中的视频'),
+            subtitle: const Text('系统默认隐藏带 .nomedia 的文件夹；打开后需授予「所有文件访问权限」，直接遍历存储把这些视频也列出来'),
+            value: _lib.showNoMedia,
+            onChanged: (v) async {
+              _update(() => _lib.showNoMedia = v);
+              MakuStore.instance.saveLibrary();
+              if (!v) return;
+              final messenger = ScaffoldMessenger.of(context);
+              if (await MakuMpv.instance.hasAllFilesAccess()) return;
+              await MakuMpv.instance.requestAllFilesAccess();
+              messenger.showSnackBar(
+                const SnackBar(content: Text('请在这里开启 Maku 的「所有文件访问」权限，返回首页后即可扫描 .nomedia 目录')),
+              );
+            },
+          ),
+          const Divider(),
           const _SectionHeader('播放历史记忆'),
           SwitchListTile(
             title: const Text('播放进度'),

@@ -50,6 +50,16 @@ class RootShell extends StatefulWidget {
 
 class _RootShellState extends State<RootShell> {
   int _tab = 0;
+  final GlobalKey<_HomePageState> _homeKey = GlobalKey<_HomePageState>();
+
+  void _selectTab(int i) {
+    setState(() => _tab = i);
+    if (i == 0) {
+      // Re-scan the library when returning to Home (e.g. after toggling the
+      // .nomedia scan setting in Settings).
+      _homeKey.currentState?._refresh();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -61,15 +71,15 @@ class _RootShellState extends State<RootShell> {
       child: Scaffold(
         body: IndexedStack(
           index: _tab,
-          children: const [
-            HomePage(),
-            NetworkPage(),
-            SettingsPage(),
+          children: [
+            HomePage(key: _homeKey),
+            const NetworkPage(),
+            const SettingsPage(),
           ],
         ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: _tab,
-          onDestinationSelected: (i) => setState(() => _tab = i),
+          onDestinationSelected: _selectTab,
           destinations: const [
             NavigationDestination(
               icon: Icon(Icons.video_library_outlined),
@@ -131,7 +141,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _refresh() async {
     try {
-      final videos = await MakuMpv.instance.listVideos();
+      final videos = await MakuMpv.instance.listVideos(includeNoMedia: _lib.showNoMedia);
       if (!mounted) return;
       setState(() {
         _videos = videos;

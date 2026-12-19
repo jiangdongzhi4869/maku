@@ -160,13 +160,23 @@ class MakuMpv {
   /// Returns the saved location, or null if it failed.
   Future<String?> takeScreenshot() => channel.invokeMethod<String>('screenshot');
 
-  Future<List<VideoItem>> listVideos() async {
-    final raw = await channel.invokeMethod<List<Object?>>('listVideos');
+  Future<List<VideoItem>> listVideos({bool includeNoMedia = false}) async {
+    final raw = await channel.invokeMethod<List<Object?>>('listVideos', {
+      'includeNoMedia': includeNoMedia,
+    });
     return (raw ?? const <Object?>[])
         .whereType<Map<Object?, Object?>>()
         .map(VideoItem.fromMap)
         .toList(growable: false);
   }
+
+  /// Whether the app holds "All files access" (needed for the .nomedia scan).
+  Future<bool> hasAllFilesAccess() async =>
+      (await channel.invokeMethod<bool>('hasAllFilesAccess')) ?? true;
+
+  /// Opens the system screen where the user can grant "All files access".
+  Future<void> requestAllFilesAccess() =>
+      channel.invokeMethod<void>('requestAllFilesAccess');
 
   /// Current video's decoded size and rotation metadata from mpv; null if not decoded yet.
   Future<VideoInfo?> getVideoInfo() async {

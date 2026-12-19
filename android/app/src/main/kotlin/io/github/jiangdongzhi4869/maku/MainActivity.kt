@@ -174,7 +174,34 @@ class MainActivity : FlutterActivity() {
                     engine.release()
                     result.success(null)
                 }
-                "listVideos" -> listVideos(result)
+                "listVideos" -> listVideos(result, call.argument<Boolean>("includeNoMedia") ?: false)
+                "hasAllFilesAccess" -> {
+                    result.success(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            Environment.isExternalStorageManager()
+                        } else {
+                            true
+                        }
+                    )
+                }
+                "requestAllFilesAccess" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        try {
+                            startActivity(
+                                Intent(
+                                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                    Uri.parse("package:$packageName"),
+                                )
+                            )
+                        } catch (e: Exception) {
+                            try {
+                                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+                    result.success(null)
+                }
                 "pickSubtitle" -> pickSubtitle(result)
                 "openUrl" -> {
                     val url = call.argument<String>("url") ?: ""
@@ -214,15 +241,27 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_VIDEO
         else Manifest.permission.READ_EXTERNAL_STORAGE
 
-    private fun listVideos(result: MethodChannel.Result) {
+    private var pendingListNoMedia = false
+
+    private fun listVideos(result: MethodChannel.Result, includeNoMedia: Boolean) {
         val perm = videoPermission()
         if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
             pendingPermissionResult?.success(emptyList<Any>())
             pendingPermissionResult = result
+            pendingListNoMedia = includeNoMedia
             requestPermissions(arrayOf(perm), REQUEST_VIDEO_PERMISSION)
             return
         }
-        result.success(VideoStore.listVideos(this))
+        // The .nomedia directory walk can take a while: keep it off the UI thread.
+        val appContext = applicationContext
+        Thread {
+            try {
+                val list = VideoStore.listVideos(appContext, includeNoMedia)
+                mainHandler.post { result.success(list) }
+            } catch (e: Exception) {
+                mainHandler.post { result.error("list_videos_error", e.message ?: "$e", null) }
+            }
+        }.start()
     }
 
     override fun onRequestPermissionsResult(
@@ -234,7 +273,15 @@ class MainActivity : FlutterActivity() {
         if (requestCode == REQUEST_VIDEO_PERMISSION) {
             val result = pendingPermissionResult
             pendingPermissionResult = null
-            result?.success(VideoStore.listVideos(this))
+            val includeNoMedia = pendingListNoMedia
+            Thread {
+                try {
+                    val list = VideoStore.listVideos(applicationContext, includeNoMedia)
+                    mainHandler.post { result?.success(list) }
+                } catch (e: Exception) {
+                    mainHandler.post { result?.error("list_videos_error", e.message ?: "$e", null) }
+                }
+            }.start()
         }
     }
 

@@ -2,10 +2,19 @@ package io.github.jiangdongzhi4869.maku
 
 import android.content.ContentUris
 import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
+import java.io.File
 
 object VideoStore {
-    fun listVideos(context: Context): List<Map<String, Any>> {
+    private val kVideoExts = setOf(
+        "mp4", "m4v", "mkv", "mov", "avi", "wmv", "flv", "webm", "ts", "m2ts",
+        "mts", "mpg", "mpeg", "3gp", "rmvb", "rm", "vob", "ogv", "asf", "f4v", "divx",
+    )
+
+    fun listVideos(context: Context, includeNoMedia: Boolean = false): List<Map<String, Any>> {
         val out = ArrayList<Map<String, Any>>()
         val projection = arrayOf(
             MediaStore.Video.Media._ID,
@@ -23,9 +32,9 @@ object VideoStore {
             null,
             null,
             "${MediaStore.Video.Media.DATE_MODIFIED} DESC",
-        ) ?: return out
+        )
 
-        cursor.use { c ->
+        if (cursor != null) cursor.use { c ->
             val idCol = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
             val nameCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
             val durCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
@@ -58,6 +67,90 @@ object VideoStore {
                 )
             }
         }
+        if (includeNoMedia) {
+            val known = HashSet<String>()
+            for (m in out) (m["path"] as? String)?.let { known.add(it) }
+            out.addAll(scanNoMediaDirs(known))
+        }
         return out
+    }
+
+    /**
+     * Walks shared storage looking for video files inside directories that
+     * contain a `.nomedia` file (or live below one). MediaStore never indexes
+     * those, so the only way to list them is to read the file system directly.
+     */
+    private fun scanNoMediaDirs(known: Set<String>): List<Map<String, Any>> {
+        val out = ArrayList<Map<String, Any>>()
+        val root = Environment.getExternalStorageDirectory() ?: return out
+        val skipNames = setOf("Android", "LOST.DIR", "System Volume Information")
+        val stack = ArrayDeque<Pair<File, Boolean>>()
+        val top = try {
+            root.listFiles()
+        } catch (e: Exception) {
+            Log.i("maku", "nomedia scan: root list failed: $e")
+            null
+        } ?: return out
+        for (d in top) {
+            if (!d.isDirectory || d.name in skipNames) continue
+            stack.addLast(Pair(d, File(d, ".nomedia").exists()))
+        }
+        var visitedDirs = 0
+        var found = 0
+        while (stack.isNotEmpty()) {
+            val (dir, hiddenAbove) = stack.removeLast()
+            visitedDirs++
+            val children = try {
+                dir.listFiles()
+            } catch (e: Exception) {
+                null
+            } ?: continue
+            val hidden = hiddenAbove || File(dir, ".nomedia").exists()
+            for (f in children) {
+                if (f.isDirectory) {
+                    if (f.name in skipNames || !f.canRead()) continue
+                    stack.addLast(Pair(f, hidden))
+                } else if (hidden) {
+                    val ext = f.extension.lowercase()
+                    if (ext !in kVideoExts) continue
+                    val path = f.absolutePath
+                    if (path in known) continue
+                    val item = probeFile(f) ?: continue
+                    out.add(item)
+                    found++
+                }
+            }
+        }
+        Log.i("maku", "nomedia scan: dirs=$visitedDirs hiddenVideos=$found")
+        return out
+    }
+
+    /** Builds a library entry (duration / display size) for a file outside MediaStore. */
+    private fun probeFile(f: File): Map<String, Any>? {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(f.absolutePath)
+            val dur = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            val rot = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val rotated = rot % 180 != 0
+            mapOf(
+                "path" to f.absolutePath,
+                "name" to f.name,
+                "durationMs" to dur,
+                "size" to f.length(),
+                "width" to (if (rotated) h else w),
+                "height" to (if (rotated) w else h),
+            )
+        } catch (e: Exception) {
+            Log.i("maku", "nomedia probe failed: ${f.absolutePath}: $e")
+            null
+        } finally {
+            try {
+                r.release()
+            } catch (_: Exception) {
+            }
+        }
     }
 }

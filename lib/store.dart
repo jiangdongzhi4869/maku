@@ -197,12 +197,17 @@ class LibrarySettings {
   String viewMode = 'list'; // 'list' | 'grid'
   String sortKey = 'name'; // 'name' | 'recent' | 'duration' | 'size'
   bool favoritesOnly = false;
+
+  /// Also list videos inside folders marked with a `.nomedia` file (MediaStore
+  /// hides those; requires a direct file system walk).
+  bool showNoMedia = false;
   final Set<String> favorites = <String>{};
 
   Map<String, Object?> toJson() => {
         'viewMode': viewMode,
         'sortKey': sortKey,
         'favoritesOnly': favoritesOnly,
+        'showNoMedia': showNoMedia,
         'favorites': favorites.toList(),
       };
 
@@ -210,6 +215,7 @@ class LibrarySettings {
     viewMode = j['viewMode'] as String? ?? viewMode;
     sortKey = j['sortKey'] as String? ?? sortKey;
     favoritesOnly = j['favoritesOnly'] as bool? ?? favoritesOnly;
+    showNoMedia = j['showNoMedia'] as bool? ?? showNoMedia;
     final fav = j['favorites'];
     if (fav is List) {
       favorites
