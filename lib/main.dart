@@ -7,6 +7,7 @@ import 'network_page.dart';
 import 'player_page.dart';
 import 'settings_page.dart';
 import 'store.dart';
+import 'thumbnail.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -370,7 +371,18 @@ class _HomePageState extends State<HomePage> {
         final v = visible[index];
         final fav = _isFav(v.path);
         return ListTile(
-          leading: const Icon(Icons.movie_outlined),
+          leading: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(
+              width: 112,
+              height: 63,
+              child: VideoThumbnail(
+                path: v.path,
+                portrait: v.height > v.width,
+                iconSize: 24,
+              ),
+            ),
+          ),
           title: Text(v.name, maxLines: 2, overflow: TextOverflow.ellipsis),
           subtitle: Text(
             '${formatDuration(Duration(milliseconds: v.durationMs))} · '
@@ -424,13 +436,10 @@ class _HomePageState extends State<HomePage> {
               child: Stack(
                 children: [
                   Positioned.fill(
-                    child: ColoredBox(
-                      color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
-                      child: Icon(
-                        Icons.movie_outlined,
-                        size: 44,
-                        color: cs.onSurfaceVariant.withValues(alpha: 0.7),
-                      ),
+                    child: VideoThumbnail(
+                      path: v.path,
+                      portrait: v.height > v.width,
+                      iconSize: 44,
                     ),
                   ),
                   Positioned(

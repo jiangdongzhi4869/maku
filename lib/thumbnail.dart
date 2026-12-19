@@ -1,0 +1,73 @@
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+
+import 'mpv.dart';
+
+/// Requests video thumbnails from the Android side on demand and remembers
+/// the result, so list rebuilds do not re-query the same video.
+class VideoThumbnails {
+  VideoThumbnails._();
+
+  static final VideoThumbnails instance = VideoThumbnails._();
+
+  final Map<String, Future<String?>> _cache = {};
+
+  Future<String?> pathFor(String videoPath) {
+    return _cache.putIfAbsent(videoPath, () async {
+      try {
+        return await MakuMpv.instance.thumbnail(videoPath);
+      } catch (_) {
+        return null;
+      }
+    });
+  }
+}
+
+/// Video thumbnail generated natively (cached JPEG); shows a placeholder icon
+/// while loading or when no thumbnail could be extracted.
+class VideoThumbnail extends StatelessWidget {
+  const VideoThumbnail({
+    super.key,
+    required this.path,
+    this.portrait = false,
+    this.iconSize = 32,
+  });
+
+  final String path;
+
+  /// Portrait videos are letterboxed (like Reex); landscape ones fill the box.
+  final bool portrait;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final placeholder = ColoredBox(
+      color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+      child: Center(
+        child: Icon(
+          Icons.movie_outlined,
+          size: iconSize,
+          color: cs.onSurfaceVariant.withValues(alpha: 0.7),
+        ),
+      ),
+    );
+    return FutureBuilder<String?>(
+      future: VideoThumbnails.instance.pathFor(path),
+      builder: (context, snapshot) {
+        final file = snapshot.data;
+        if (file == null) return placeholder;
+        return ColoredBox(
+          color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+          child: Image.file(
+            File(file),
+            fit: portrait ? BoxFit.contain : BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (context, error, stackTrace) => placeholder,
+          ),
+        );
+      },
+    );
+  }
+}

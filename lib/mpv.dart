@@ -170,6 +170,11 @@ class MakuMpv {
         .toList(growable: false);
   }
 
+  /// Path of the cached JPEG thumbnail for a local video, generating it on
+  /// demand. Returns null when no thumbnail could be extracted.
+  Future<String?> thumbnail(String path) =>
+      channel.invokeMethod<String>('thumbnail', {'path': path});
+
   /// Whether the app holds "All files access" (needed for the .nomedia scan).
   Future<bool> hasAllFilesAccess() async =>
       (await channel.invokeMethod<bool>('hasAllFilesAccess')) ?? true;

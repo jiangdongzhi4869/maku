@@ -175,6 +175,11 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "listVideos" -> listVideos(result, call.argument<Boolean>("includeNoMedia") ?: false)
+                "thumbnail" -> Thumbnails.request(
+                    applicationContext,
+                    call.argument<String>("path") ?: "",
+                    result,
+                )
                 "hasAllFilesAccess" -> {
                     result.success(
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
