@@ -407,9 +407,132 @@ class _HomePageState extends State<HomePage> {
       final onlyFav = _lib.favoritesOnly && _query.trim().isEmpty;
       return Center(child: Text(onlyFav ? '还没有收藏的视频' : '没有匹配的视频'));
     }
-    return _lib.viewMode == 'grid'
+    final content = _lib.viewMode == 'grid'
         ? _buildGrid(context, visible, videos)
         : _buildList(context, visible, videos);
+    final recent = _query.trim().isEmpty ? _recentVideos(videos) : const <VideoItem>[];
+    if (recent.isEmpty) return content;
+    return Column(
+      children: [
+        _buildRecentSection(context, recent, videos),
+        const Divider(height: 1),
+        Expanded(child: content),
+      ],
+    );
+  }
+
+  /// Recently played videos (newest first) that still exist in [videos].
+  List<VideoItem> _recentVideos(List<VideoItem> videos) {
+    final byPath = {for (final v in videos) v.path: v};
+    final entries = MakuStore.instance.history.entries
+        .where((e) =>
+            (e.value.updatedAt > 0 || e.value.position > 1) &&
+            byPath.containsKey(e.key))
+        .toList()
+      ..sort((a, b) => b.value.updatedAt.compareTo(a.value.updatedAt));
+    return [for (final e in entries.take(12)) byPath[e.key]!];
+  }
+
+  Widget _buildRecentSection(
+    BuildContext context,
+    List<VideoItem> recent,
+    List<VideoItem> all,
+  ) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 16, right: 8),
+            child: Row(
+              children: [
+                Text('继续观看', style: theme.textTheme.titleSmall),
+                const Spacer(),
+                TextButton(
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => const HistoryPage()),
+                    );
+                    if (mounted) setState(() {});
+                  },
+                  child: const Text('播放记录'),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 122,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: recent.length,
+              separatorBuilder: (context, index) => const SizedBox(width: 12),
+              itemBuilder: (context, index) => _recentCard(context, recent[index], all),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _recentCard(BuildContext context, VideoItem v, List<VideoItem> all) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    const width = 148.0;
+    return SizedBox(
+      width: width,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => _openPlayer(v, all),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: SizedBox(
+                width: width,
+                height: width * 9 / 16,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    VideoThumbnail(
+                      path: v.path,
+                      portrait: v.height > v.width,
+                      iconSize: 28,
+                      overlayText: _thumbTimeLabel(v),
+                      strategy: _lib.thumbStrategy,
+                      position: _lib.thumbPosition,
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: SizedBox(
+                        height: 3.5,
+                        child: FractionallySizedBox(
+                          alignment: Alignment.centerLeft,
+                          widthFactor: _watchedFraction(v),
+                          child: ColoredBox(color: cs.primary),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              v.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(fontSize: 12, height: 1.25),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildList(BuildContext context, List<VideoItem> visible, List<VideoItem> all) {
