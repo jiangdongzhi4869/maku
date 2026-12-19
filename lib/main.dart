@@ -370,6 +370,7 @@ class _HomePageState extends State<HomePage> {
       separatorBuilder: (context, index) => const Divider(height: 1),
       itemBuilder: (context, index) {
         final v = visible[index];
+        final fav = _isFav(v.path);
         // Not a ListTile: its leading slot is capped at 56dp high, which
         // squashes a 16:9 thumbnail. A plain row lets the 128x72 thumbnail
         // keep its real aspect ratio.
@@ -379,16 +380,42 @@ class _HomePageState extends State<HomePage> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Row(
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: SizedBox(
-                    width: 128,
-                    height: 72,
-                    child: VideoThumbnail(
-                      path: v.path,
-                      portrait: v.height > v.width,
-                      iconSize: 28,
-                    ),
+                SizedBox(
+                  width: 128,
+                  height: 72,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: VideoThumbnail(
+                            path: v.path,
+                            portrait: v.height > v.width,
+                            iconSize: 28,
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: 2,
+                        right: 2,
+                        child: Material(
+                          color: Colors.black.withValues(alpha: 0.45),
+                          shape: const CircleBorder(),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => _toggleFavorite(v.path),
+                            child: Padding(
+                              padding: const EdgeInsets.all(4),
+                              child: Icon(
+                                fav ? Icons.star : Icons.star_border,
+                                size: 14,
+                                color: fav ? Colors.amber : Colors.white70,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 16),
