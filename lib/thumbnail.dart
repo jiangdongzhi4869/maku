@@ -91,7 +91,7 @@ class VideoThumbnail extends StatelessWidget {
                 color: Colors.white,
                 fontSize: 11,
                 height: 1.0,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
                 shadows: [
                   Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 1)),
                 ],
