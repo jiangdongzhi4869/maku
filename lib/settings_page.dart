@@ -49,7 +49,7 @@ enum _SettingsGroup {
   player('播放器', '控件自动隐藏、解码方式'),
   gesture('手势', '双击、长按、滑动'),
   subtitle('字幕', '自动加载字幕、字幕样式'),
-  about('关于', '版本信息、MiSans 字体许可');
+  about('关于', '隐私与权限、版本信息、MiSans 字体许可');
 
   const _SettingsGroup(this.title, this.summary);
 
@@ -487,6 +487,14 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
   Widget _aboutBody() {
     return ListView(
       children: [
+        ListTile(
+          title: const Text('隐私与权限'),
+          subtitle: const Text('隐私政策、权限说明与数据存储'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const _PermissionsPage()),
+          ),
+        ),
         const ListTile(
           title: Text('Maku'),
           subtitle: Text('基于 Flutter + libmpv（mpv / FFmpeg / libplacebo）'),
@@ -495,14 +503,6 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
           title: const Text('字幕字体：MiSans'),
           subtitle: const Text('内置 MiSans 字体由小米科技有限责任公司（Xiaomi）提供，依据《MiSans 字体知识产权许可协议》免费使用'),
           onTap: _showMiSansLicense,
-        ),
-        ListTile(
-          title: const Text('权限与隐私'),
-          subtitle: const Text('Maku 申请的系统权限及用途'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const _PermissionsPage()),
-          ),
         ),
       ],
     );
@@ -560,26 +560,28 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
   }
 }
 
-/// Third-level page under 关于: explains the permissions Maku requests and
-/// how local data is handled.
+/// Third-level page under 关于: privacy policy, permission usage, local data
+/// storage and network behaviour.
 class _PermissionsPage extends StatelessWidget {
   const _PermissionsPage();
+
+  static const String _issuesUrl = 'https://github.com/jiangdongzhi4869/maku/issues';
 
   static const List<(IconData, String, String)> _permissions = [
     (
       Icons.video_library_outlined,
-      '读取视频（READ_MEDIA_VIDEO / READ_EXTERNAL_STORAGE）',
-      '用于扫描并列出本机存储中的视频文件。首次进入首页时申请；Android 12 及以下使用 READ_EXTERNAL_STORAGE。拒绝后无法显示本地视频，可随时在系统设置中重新授权。',
+      '读取视频（READ_MEDIA_VIDEO）',
+      '用于扫描并列出本机存储中的视频文件。首次进入首页时申请；Android 12 及以下系统对应的权限名为 READ_EXTERNAL_STORAGE。拒绝后无法显示本地视频，可随时在系统设置中重新授权。',
     ),
     (
       Icons.folder_open_outlined,
-      '所有文件访问权限（MANAGE_EXTERNAL_STORAGE）',
-      '仅在你打开「显示隐藏视频（.nomedia 目录、隐藏文件）」开关时才会跳转申请。系统默认不会把带 .nomedia 的文件夹、以 . 开头的隐藏文件（例如回收站里的 .trashed-… 视频）列给应用，需要该权限直接遍历存储才能找到它们。不打开该开关则不会申请。',
+      '所有文件访问权限',
+      '对应系统权限 MANAGE_EXTERNAL_STORAGE。仅在你打开「显示隐藏视频（.nomedia 目录、隐藏文件）」开关时才会跳转申请：系统默认不会把带 .nomedia 的文件夹、以 . 开头的隐藏文件（例如回收站里的 .trashed-… 视频）列给应用，需要该权限直接遍历存储才能找到它们。不打开该开关则不会申请。',
     ),
     (
       Icons.photo_camera_outlined,
-      '写入外部存储（WRITE_EXTERNAL_STORAGE，仅 Android 9 及以下）',
-      '用于把播放器截图保存到相册的 Pictures/Maku 目录；Android 10 及以上通过系统媒体库保存，无需该权限。',
+      '写入外部存储（仅 Android 9 及以下）',
+      '对应系统权限 WRITE_EXTERNAL_STORAGE。用于把播放器截图保存到相册的 Pictures/Maku 目录；Android 10 及以上通过系统媒体库保存，无需该权限。',
     ),
     (
       Icons.lan_outlined,
@@ -588,46 +590,196 @@ class _PermissionsPage extends StatelessWidget {
     ),
   ];
 
+  static const List<(IconData, String, String)> _storageEntries = [
+    (
+      Icons.history,
+      '播放记录、收藏与设置',
+      '保存在应用私有目录的本地偏好文件（shared_prefs/maku.xml）中，包括每个视频的播放进度、收藏列表、各项设置，以及网络源的地址和登录信息。只保存在本机，卸载应用即会清除。',
+    ),
+    (
+      Icons.image_outlined,
+      '缩略图缓存',
+      '按需生成的缩略图以 JPEG 保存在应用缓存目录（cacheDir/thumbnails），最长边不超过 480 像素。仅用于视频列表显示，可随系统清理缓存或卸载应用清除，不会上传。',
+    ),
+    (
+      Icons.subtitles_outlined,
+      '外挂字幕副本',
+      '通过系统文件选择器手动选择字幕后，会复制一份到应用缓存目录（cacheDir/subs）供播放器读取。',
+    ),
+    (
+      Icons.photo_camera_outlined,
+      '播放器截图',
+      '只有在你主动点击截图时才会生成，并保存到相册的 Pictures/Maku 目录。截图不会上传；卸载应用不会删除相册中的截图，需要你自行在相册中删除。',
+    ),
+  ];
+
+  static const List<(String, String)> _components = [
+    (
+      'libmpv / mpv / FFmpeg / libplacebo',
+      '播放内核，分别以 GPL-2.0-or-later、GPL-3.0-or-later、LGPL-2.1-or-later 许可发布',
+    ),
+    ('jcifs（codelibs/jcifs）', 'SMB 客户端，LGPL-2.1'),
+    ('Flutter', '界面框架，BSD-3-Clause'),
+    (
+      'MiSans 字体',
+      '内置字幕字体，由小米科技有限责任公司提供，依据《MiSans 字体知识产权许可协议》使用',
+    ),
+  ];
+
+  Future<void> _openIssues(BuildContext context) async {
+    try {
+      await MakuMpv.instance.openUrl(_issuesUrl);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('无法打开链接：$e')));
+      }
+    }
+  }
+
+  Widget _heading(BuildContext context, String title) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
+      child: Text(
+        title,
+        style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary),
+      ),
+    );
+  }
+
+  Widget _paragraphCard(BuildContext context, List<String> blocks) {
+    final style = Theme.of(context).textTheme.bodyMedium?.copyWith(height: 1.5);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < blocks.length; i++) ...[
+              if (i > 0) const SizedBox(height: 10),
+              Text(blocks[i], style: style),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _tileCard(List<(IconData, String, String)> entries, {bool showLeading = true}) {
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (final entry in entries) ...[
+            ListTile(
+              leading: showLeading ? Icon(entry.$1) : null,
+              title: Text(entry.$2),
+              subtitle: Text(entry.$3),
+            ),
+            if (entry != entries.last) const Divider(height: 1),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final componentStyle = theme.textTheme.bodyMedium?.copyWith(height: 1.5);
     return Scaffold(
-      appBar: AppBar(title: const Text('权限与隐私')),
+      appBar: AppBar(title: const Text('隐私与权限')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+            padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
             child: Text(
-              '应用申请的权限',
-              style: theme.textTheme.labelLarge?.copyWith(color: cs.primary),
+              'Maku 是一款开源、本地优先的 Android 视频播放器。本页说明 Maku 会申请哪些系统权限、如何存储数据，以及在什么情况下访问网络。\n\n更新日期：2026 年 12 月 19 日',
+              style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.5),
             ),
           ),
+          _heading(context, '概述'),
+          _paragraphCard(context, const [
+            'Maku 不需要注册或登录账号，不要求你提供姓名、手机号、邮箱等任何个人身份信息。',
+            '应用内不包含广告、数据统计、行为分析、推送或崩溃上报组件，不会收集设备标识符、位置、通讯录、剪贴板等个人信息。',
+            'Maku 没有自己的服务器。你的播放记录、收藏、设置和缩略图只保存在本机，不会被上传或自动同步到任何地方。',
+            'Maku 的源代码以 GPL-3.0 许可证公开在 GitHub，可自行查阅、构建和审计。',
+          ]),
+          _heading(context, '应用申请的权限'),
+          _tileCard(_permissions),
+          _heading(context, '本地数据存储'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+            child: Text(
+              '以下数据都只保存在你的设备上，Maku 不会将其发送到任何服务器：',
+              style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ),
+          _tileCard(_storageEntries),
+          _heading(context, '网络访问与数据传输'),
+          _paragraphCard(context, const [
+            'Maku 只在你主动使用网络功能时访问网络：播放 HTTP / HTTPS 等网络视频直链、加载 IPTV（M3U / TXT）频道列表，以及连接你在「网络」页自行添加的 SMB、FTP 或 WebDAV 服务器。',
+            '所有网络请求只发往你指定或填写的地址，不会发送到 Maku 的服务器，也不会携带本地视频列表或个人数据。',
+            '播放 SMB 视频时，应用会在本机 127.0.0.1 的随机端口启动一个临时 HTTP 代理，只把当前播放的文件流提供给内置播放器；该代理仅监听回环地址，不对局域网或外网开放。',
+            '网络源的地址、用户名和密码保存在本机应用私有目录中，仅用于连接你添加的服务器。打开外部链接（如 MiSans 许可协议、GitHub）时会交给系统浏览器处理。',
+          ]),
+          _heading(context, '第三方组件与开源许可'),
           Card(
             margin: EdgeInsets.zero,
             clipBehavior: Clip.antiAlias,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final entry in _permissions) ...[
-                  ListTile(
-                    leading: Icon(entry.$1),
-                    title: Text(entry.$2),
-                    subtitle: Text(entry.$3),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                  child: Text(
+                    'Maku 使用了以下开源组件与字体，它们均在本机运行，不包含数据收集或上传功能：',
+                    style: componentStyle,
                   ),
-                  if (entry != _permissions.last) const Divider(height: 1),
-                ],
+                ),
+                for (final c in _components)
+                  ListTile(
+                    dense: true,
+                    title: Text(c.$1),
+                    subtitle: Text(c.$2),
+                  ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              '隐私说明\n'
-              'Maku 不需要账号登录，不包含广告或数据统计组件，不会收集或上传你的个人信息。'
-              '播放记录、收藏、设置和缩略图都只保存在本机（应用私有目录或缓存目录），卸载应用即会清除。',
-              style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          _heading(context, '你的选择与控制'),
+          _paragraphCard(context, const [
+            '拒绝或撤回权限：权限可以随时在系统「设置 → 应用 → Maku → 权限」中管理。拒绝「读取视频」将无法显示本地视频；不开启「显示隐藏视频」时不会申请「所有文件访问权限」；拒绝「网络访问」不影响本地视频播放。',
+            '清除本地数据：在系统设置中清除 Maku 的存储空间或卸载应用，即可删除播放记录、收藏、设置、缩略图缓存和网络源信息。',
+            '管理网络源：在网络页删除对应条目，其保存在本机的地址和账号信息会一并删除。',
+            '相册截图：截图保存在系统相册中，需要你在相册里手动删除。',
+          ]),
+          _heading(context, '说明更新与联系方式'),
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '本说明会随 Maku 功能变化而更新，最新内容以本页为准；如有重大变更，会在应用内提示。\n\n如有疑问、建议或隐私相关问题，可通过 GitHub Issues 反馈。',
+                    style: componentStyle,
+                  ),
+                  const SizedBox(height: 4),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () => _openIssues(context),
+                      icon: const Icon(Icons.open_in_new, size: 18),
+                      label: const Text('在 GitHub 上反馈'),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
