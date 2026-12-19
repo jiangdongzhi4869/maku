@@ -498,8 +498,7 @@ class _HomePageState extends State<HomePage> {
     if (watched < 0) watched = 0;
     if (total > 0 && watched > total) watched = total;
     final progress = total > 0 ? (watched / total).clamp(0.0, 1.0) : 0.0;
-    final showResolution =
-        v.width > 0 && v.height > 0 && (v.width >= 1280 || v.height >= 720);
+    final showResolution = v.width > 0 && v.height > 0;
     const scrim = Color(0x59000000); // black 35%, same as Reex
     const titleStyle = TextStyle(
       color: Colors.white,
