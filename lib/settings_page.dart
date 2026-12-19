@@ -25,39 +25,87 @@ const Map<String, int> _kOutlineColors = {
 const String _kLicensePdfUrl =
     'https://github.com/jiangdongzhi4869/maku/blob/main/assets/licenses/MiSans_LICENSE.pdf';
 
-class SettingsPage extends StatefulWidget {
+const Map<String, String> _kHwdecLabels = {
+  'mediacodec': '硬解（MediaCodec）',
+  'mediacodec-copy': '硬解（拷贝到内存）',
+  'auto-safe': '自动选择',
+  'no': '软解（FFmpeg 内置）',
+};
+
+const Map<String, String> _kThumbStrategyLabels = {
+  'first': '首帧',
+  'position': '特定位置的帧',
+  'hybrid': '混合（智能）',
+};
+
+const List<int> _kThumbPositionOptions = [
+  5, 10, 15, 20, 25, 30, 33, 40, 50, 60, 70, 80, 90,
+];
+
+/// Settings groups; tapping a group opens its own page.
+enum _SettingsGroup {
+  library('视频库', '缩略图生成、隐藏视频扫描'),
+  history('播放历史记忆', '进度、音量、亮度、倍速、字幕轨、音轨'),
+  player('播放器', '控件自动隐藏、解码方式'),
+  gesture('手势', '双击、长按、滑动'),
+  subtitle('字幕', '自动加载字幕、字幕样式'),
+  about('关于', '版本信息、MiSans 字体许可');
+
+  const _SettingsGroup(this.title, this.summary);
+
+  final String title;
+  final String summary;
+}
+
+class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
 
   @override
-  State<SettingsPage> createState() => _SettingsPageState();
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('设置')),
+      body: ListView.separated(
+        itemCount: _SettingsGroup.values.length,
+        separatorBuilder: (context, index) => const Divider(height: 1),
+        itemBuilder: (context, index) {
+          final group = _SettingsGroup.values[index];
+          return ListTile(
+            title: Text(group.title),
+            subtitle: Text(group.summary),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => _SettingsGroupPage(group: group)),
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
-class _SettingsPageState extends State<SettingsPage> {
-  final HistorySettings _h = MakuStore.instance.settings;
-  final PlayerSettings _p = MakuStore.instance.player;
-  final LibrarySettings _lib = MakuStore.instance.library;
+class _SettingsGroupPage extends StatefulWidget {
+  const _SettingsGroupPage({required this.group});
+
+  final _SettingsGroup group;
+
+  @override
+  State<_SettingsGroupPage> createState() => _SettingsGroupPageState();
+}
+
+class _SettingsGroupPageState extends State<_SettingsGroupPage> {
+  HistorySettings get _h => MakuStore.instance.settings;
+  PlayerSettings get _p => MakuStore.instance.player;
+  LibrarySettings get _lib => MakuStore.instance.library;
   SubtitleSettings get _s => _p.sub;
-
-  static const Map<String, String> _kHwdecLabels = {
-    'mediacodec': '硬解（MediaCodec）',
-    'mediacodec-copy': '硬解（拷贝到内存）',
-    'auto-safe': '自动选择',
-    'no': '软解（FFmpeg 内置）',
-  };
-
-  static const Map<String, String> _kThumbStrategyLabels = {
-    'first': '首帧',
-    'position': '特定位置的帧',
-    'hybrid': '混合（智能）',
-  };
-
-  static const List<int> _kThumbPositionOptions = [
-    5, 10, 15, 20, 25, 30, 33, 40, 50, 60, 70, 80, 90,
-  ];
 
   void _update(VoidCallback change) {
     setState(change);
     MakuStore.instance.saveSettings();
+  }
+
+  void _updateLibrary(VoidCallback change) {
+    setState(change);
+    MakuStore.instance.saveLibrary();
   }
 
   Future<T?> _pickRaw<T>({
@@ -101,6 +149,7 @@ class _SettingsPageState extends State<SettingsPage> {
     required String Function(T) label,
     required void Function(T) onPicked,
     Widget Function(T)? leading,
+    bool library = false,
   }) async {
     final picked = await _pickRaw<T>(
       title: title,
@@ -109,7 +158,12 @@ class _SettingsPageState extends State<SettingsPage> {
       label: label,
       leading: leading,
     );
-    if (picked != null) _update(() => onPicked(picked));
+    if (picked == null) return;
+    if (library) {
+      _updateLibrary(() => onPicked(picked));
+    } else {
+      _update(() => onPicked(picked));
+    }
   }
 
   Future<void> _openUrl(String url) async {
@@ -224,209 +278,241 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  Widget _libraryBody() {
+    return ListView(
+      children: [
+        ListTile(
+          title: const Text('缩略图生成策略'),
+          subtitle: const Text('首帧 / 特定位置的帧 / 混合（智能：首帧大部分为纯色时改用指定位置）；改完回首页刷新缩略图'),
+          trailing: Text(_kThumbStrategyLabels[_lib.thumbStrategy] ?? _lib.thumbStrategy),
+          onTap: () => _pick<String>(
+            title: '缩略图生成策略',
+            current: _lib.thumbStrategy,
+            options: const ['first', 'position', 'hybrid'],
+            label: (o) => _kThumbStrategyLabels[o] ?? o,
+            onPicked: (o) => _lib.thumbStrategy = o,
+            library: true,
+          ),
+        ),
+        ListTile(
+          title: const Text('缩略图帧位置'),
+          subtitle: const Text('取视频时长百分之多少处的画面（首帧策略下无效）'),
+          enabled: _lib.thumbStrategy != 'first',
+          trailing: Text('${(_lib.thumbPosition * 100).round()}%'),
+          onTap: () => _pick<int>(
+            title: '缩略图帧位置',
+            current: (_lib.thumbPosition * 100).round(),
+            options: _kThumbPositionOptions,
+            label: (o) => '$o%',
+            onPicked: (o) => _lib.thumbPosition = o / 100.0,
+            library: true,
+          ),
+        ),
+        SwitchListTile(
+          title: const Text('显示隐藏视频（.nomedia 目录、隐藏文件）'),
+          subtitle: const Text('系统默认隐藏带 .nomedia 的文件夹和以 . 开头的文件（如回收站里的 .trashed-…）；打开后需授予「所有文件访问权限」，直接遍历存储把这些视频也列出来'),
+          value: _lib.showNoMedia,
+          onChanged: (v) async {
+            _updateLibrary(() => _lib.showNoMedia = v);
+            if (!v) return;
+            final messenger = ScaffoldMessenger.of(context);
+            if (await MakuMpv.instance.hasAllFilesAccess()) return;
+            await MakuMpv.instance.requestAllFilesAccess();
+            messenger.showSnackBar(
+              const SnackBar(content: Text('请在这里开启 Maku 的「所有文件访问」权限，返回首页后即可扫描隐藏视频')),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _historyBody() {
+    return ListView(
+      children: [
+        SwitchListTile(
+          title: const Text('播放进度'),
+          subtitle: const Text('再次打开同一视频时恢复上次位置'),
+          value: _h.restorePosition,
+          onChanged: (v) => _update(() => _h.restorePosition = v),
+        ),
+        SwitchListTile(
+          title: const Text('音量'),
+          value: _h.restoreVolume,
+          onChanged: (v) => _update(() => _h.restoreVolume = v),
+        ),
+        SwitchListTile(
+          title: const Text('亮度'),
+          value: _h.restoreBrightness,
+          onChanged: (v) => _update(() => _h.restoreBrightness = v),
+        ),
+        SwitchListTile(
+          title: const Text('倍速'),
+          value: _h.restoreSpeed,
+          onChanged: (v) => _update(() => _h.restoreSpeed = v),
+        ),
+        SwitchListTile(
+          title: const Text('字幕轨'),
+          value: _h.restoreSubtitleTrack,
+          onChanged: (v) => _update(() => _h.restoreSubtitleTrack = v),
+        ),
+        SwitchListTile(
+          title: const Text('音轨'),
+          value: _h.restoreAudioTrack,
+          onChanged: (v) => _update(() => _h.restoreAudioTrack = v),
+        ),
+      ],
+    );
+  }
+
+  Widget _playerBody() {
+    return ListView(
+      children: [
+        SwitchListTile(
+          title: const Text('自动隐藏控件'),
+          value: _p.autoHideControls,
+          onChanged: (v) => _update(() => _p.autoHideControls = v),
+        ),
+        ListTile(
+          title: const Text('隐藏时长'),
+          enabled: _p.autoHideControls,
+          trailing: Text('${_p.autoHideSeconds} 秒'),
+          onTap: () => _pick<int>(
+            title: '自动隐藏时长',
+            current: _p.autoHideSeconds,
+            options: const [2, 4, 6, 8, 10, 15],
+            label: (o) => '$o 秒',
+            onPicked: (o) => _p.autoHideSeconds = o,
+          ),
+        ),
+        ListTile(
+          title: const Text('解码方式'),
+          subtitle: const Text('硬解用系统 MediaCodec，软解用 FFmpeg 内置；重开视频生效'),
+          trailing: Text(_kHwdecLabels[_p.hwdec] ?? _p.hwdec),
+          onTap: () => _pick<String>(
+            title: '解码方式',
+            current: _p.hwdec,
+            options: const ['mediacodec', 'mediacodec-copy', 'auto-safe', 'no'],
+            label: (o) => _kHwdecLabels[o] ?? o,
+            onPicked: (o) => _p.hwdec = o,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _gestureBody() {
+    return ListView(
+      children: [
+        SwitchListTile(
+          title: const Text('双击'),
+          subtitle: const Text('播放 / 暂停'),
+          value: _p.doubleTapEnabled,
+          onChanged: (v) => _update(() => _p.doubleTapEnabled = v),
+        ),
+        SwitchListTile(
+          title: const Text('双击'),
+          subtitle: const Text('快进 / 快退'),
+          value: _p.doubleTapSeekEnabled,
+          onChanged: (v) => _update(() => _p.doubleTapSeekEnabled = v),
+        ),
+        ListTile(
+          title: const Text('快进 / 快退时长'),
+          enabled: _p.doubleTapSeekEnabled,
+          trailing: Text('${_p.doubleTapSeekSeconds}s'),
+          onTap: () => _pick<int>(
+            title: '快进 / 快退时长',
+            current: _p.doubleTapSeekSeconds,
+            options: const [3, 5, 8, 10, 15, 30],
+            label: (o) => '${o}s',
+            onPicked: (o) => _p.doubleTapSeekSeconds = o,
+          ),
+        ),
+        SwitchListTile(
+          title: const Text('长按'),
+          subtitle: const Text('倍速播放'),
+          value: _p.longPressEnabled,
+          onChanged: (v) => _update(() => _p.longPressEnabled = v),
+        ),
+        ListTile(
+          title: const Text('长按倍速'),
+          subtitle: const Text('长按时的播放速度'),
+          enabled: _p.longPressEnabled,
+          trailing: Text(_p.longPressSpeed.toStringAsFixed(2)),
+          onTap: () => _pick<double>(
+            title: '长按时的倍速',
+            current: _p.longPressSpeed,
+            options: const [1.5, 2.0, 2.5, 3.0],
+            label: (s) => '${s}x',
+            onPicked: (s) => _p.longPressSpeed = s,
+          ),
+        ),
+        SwitchListTile(
+          title: const Text('水平滑动'),
+          subtitle: const Text('进度跳转'),
+          value: _p.horizontalDragEnabled,
+          onChanged: (v) => _update(() => _p.horizontalDragEnabled = v),
+        ),
+        SwitchListTile(
+          title: const Text('左侧垂直滑动'),
+          subtitle: const Text('调节亮度'),
+          value: _p.verticalLeftEnabled,
+          onChanged: (v) => _update(() => _p.verticalLeftEnabled = v),
+        ),
+        SwitchListTile(
+          title: const Text('右侧垂直滑动'),
+          subtitle: const Text('调节音量'),
+          value: _p.verticalRightEnabled,
+          onChanged: (v) => _update(() => _p.verticalRightEnabled = v),
+        ),
+      ],
+    );
+  }
+
+  Widget _subtitleBody() {
+    return ListView(
+      children: [
+        SwitchListTile(
+          title: const Text('自动加载字幕'),
+          subtitle: const Text('打开视频时自动加载同名字幕文件'),
+          value: _p.subtitleAutoLoad,
+          onChanged: (v) => _update(() => _p.subtitleAutoLoad = v),
+        ),
+        const _SectionHeader('字幕样式'),
+        _subtitleStyleSection(),
+      ],
+    );
+  }
+
+  Widget _aboutBody() {
+    return ListView(
+      children: [
+        const ListTile(
+          title: Text('Maku'),
+          subtitle: Text('基于 Flutter + libmpv（mpv / FFmpeg / libplacebo）'),
+        ),
+        ListTile(
+          title: const Text('字幕字体：MiSans'),
+          subtitle: const Text('内置 MiSans 字体由小米科技有限责任公司（Xiaomi）提供，依据《MiSans 字体知识产权许可协议》免费使用'),
+          onTap: _showMiSansLicense,
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final Widget body = switch (widget.group) {
+      _SettingsGroup.library => _libraryBody(),
+      _SettingsGroup.history => _historyBody(),
+      _SettingsGroup.player => _playerBody(),
+      _SettingsGroup.gesture => _gestureBody(),
+      _SettingsGroup.subtitle => _subtitleBody(),
+      _SettingsGroup.about => _aboutBody(),
+    };
     return Scaffold(
-      appBar: AppBar(title: const Text('设置')),
-      body: ListView(
-        children: [
-          const _SectionHeader('视频库'),
-          ListTile(
-            title: const Text('缩略图生成策略'),
-            subtitle: const Text('首帧 / 特定位置的帧 / 混合（智能：首帧大部分为纯色时改用指定位置）；改完回首页刷新缩略图'),
-            trailing: Text(_kThumbStrategyLabels[_lib.thumbStrategy] ?? _lib.thumbStrategy),
-            onTap: () => _pick<String>(
-              title: '缩略图生成策略',
-              current: _lib.thumbStrategy,
-              options: const ['first', 'position', 'hybrid'],
-              label: (o) => _kThumbStrategyLabels[o] ?? o,
-              onPicked: (o) {
-                _lib.thumbStrategy = o;
-                MakuStore.instance.saveLibrary();
-              },
-            ),
-          ),
-          ListTile(
-            title: const Text('缩略图帧位置'),
-            subtitle: const Text('取视频时长百分之多少处的画面（首帧策略下无效）'),
-            enabled: _lib.thumbStrategy != 'first',
-            trailing: Text('${(_lib.thumbPosition * 100).round()}%'),
-            onTap: () => _pick<int>(
-              title: '缩略图帧位置',
-              current: (_lib.thumbPosition * 100).round(),
-              options: _kThumbPositionOptions,
-              label: (o) => '$o%',
-              onPicked: (o) {
-                _lib.thumbPosition = o / 100.0;
-                MakuStore.instance.saveLibrary();
-              },
-            ),
-          ),
-          SwitchListTile(
-            title: const Text('显示隐藏视频（.nomedia 目录、隐藏文件）'),
-            subtitle: const Text('系统默认隐藏带 .nomedia 的文件夹和以 . 开头的文件（如回收站里的 .trashed-…）；打开后需授予「所有文件访问权限」，直接遍历存储把这些视频也列出来'),
-            value: _lib.showNoMedia,
-            onChanged: (v) async {
-              _update(() => _lib.showNoMedia = v);
-              MakuStore.instance.saveLibrary();
-              if (!v) return;
-              final messenger = ScaffoldMessenger.of(context);
-              if (await MakuMpv.instance.hasAllFilesAccess()) return;
-              await MakuMpv.instance.requestAllFilesAccess();
-              messenger.showSnackBar(
-                const SnackBar(content: Text('请在这里开启 Maku 的「所有文件访问」权限，返回首页后即可扫描隐藏视频')),
-              );
-            },
-          ),
-          const Divider(),
-          const _SectionHeader('播放历史记忆'),
-          SwitchListTile(
-            title: const Text('播放进度'),
-            subtitle: const Text('再次打开同一视频时恢复上次位置'),
-            value: _h.restorePosition,
-            onChanged: (v) => _update(() => _h.restorePosition = v),
-          ),
-          SwitchListTile(
-            title: const Text('音量'),
-            value: _h.restoreVolume,
-            onChanged: (v) => _update(() => _h.restoreVolume = v),
-          ),
-          SwitchListTile(
-            title: const Text('亮度'),
-            value: _h.restoreBrightness,
-            onChanged: (v) => _update(() => _h.restoreBrightness = v),
-          ),
-          SwitchListTile(
-            title: const Text('倍速'),
-            value: _h.restoreSpeed,
-            onChanged: (v) => _update(() => _h.restoreSpeed = v),
-          ),
-          SwitchListTile(
-            title: const Text('字幕轨'),
-            value: _h.restoreSubtitleTrack,
-            onChanged: (v) => _update(() => _h.restoreSubtitleTrack = v),
-          ),
-          SwitchListTile(
-            title: const Text('音轨'),
-            value: _h.restoreAudioTrack,
-            onChanged: (v) => _update(() => _h.restoreAudioTrack = v),
-          ),
-          const Divider(),
-          const _SectionHeader('播放器'),
-          SwitchListTile(
-            title: const Text('自动隐藏控件'),
-            value: _p.autoHideControls,
-            onChanged: (v) => _update(() => _p.autoHideControls = v),
-          ),
-          ListTile(
-            title: const Text('隐藏时长'),
-            enabled: _p.autoHideControls,
-            trailing: Text('${_p.autoHideSeconds} 秒'),
-            onTap: () => _pick<int>(
-              title: '自动隐藏时长',
-              current: _p.autoHideSeconds,
-              options: const [2, 4, 6, 8, 10, 15],
-              label: (o) => '$o 秒',
-              onPicked: (o) => _p.autoHideSeconds = o,
-            ),
-          ),
-          ListTile(
-            title: const Text('解码方式'),
-            subtitle: const Text('硬解用系统 MediaCodec，软解用 FFmpeg 内置；重开视频生效'),
-            trailing: Text(_kHwdecLabels[_p.hwdec] ?? _p.hwdec),
-            onTap: () => _pick<String>(
-              title: '解码方式',
-              current: _p.hwdec,
-              options: const ['mediacodec', 'mediacodec-copy', 'auto-safe', 'no'],
-              label: (o) => _kHwdecLabels[o] ?? o,
-              onPicked: (o) => _p.hwdec = o,
-            ),
-          ),
-          const Divider(),
-          const _SectionHeader('手势'),
-          SwitchListTile(
-            title: const Text('双击'),
-            subtitle: const Text('播放 / 暂停'),
-            value: _p.doubleTapEnabled,
-            onChanged: (v) => _update(() => _p.doubleTapEnabled = v),
-          ),
-          SwitchListTile(
-            title: const Text('双击'),
-            subtitle: const Text('快进 / 快退'),
-            value: _p.doubleTapSeekEnabled,
-            onChanged: (v) => _update(() => _p.doubleTapSeekEnabled = v),
-          ),
-          ListTile(
-            title: const Text('快进 / 快退时长'),
-            enabled: _p.doubleTapSeekEnabled,
-            trailing: Text('${_p.doubleTapSeekSeconds}s'),
-            onTap: () => _pick<int>(
-              title: '快进 / 快退时长',
-              current: _p.doubleTapSeekSeconds,
-              options: const [3, 5, 8, 10, 15, 30],
-              label: (o) => '${o}s',
-              onPicked: (o) => _p.doubleTapSeekSeconds = o,
-            ),
-          ),
-          SwitchListTile(
-            title: const Text('长按'),
-            subtitle: const Text('倍速播放'),
-            value: _p.longPressEnabled,
-            onChanged: (v) => _update(() => _p.longPressEnabled = v),
-          ),
-          ListTile(
-            title: const Text('长按倍速'),
-            subtitle: const Text('长按时的播放速度'),
-            enabled: _p.longPressEnabled,
-            trailing: Text(_p.longPressSpeed.toStringAsFixed(2)),
-            onTap: () => _pick<double>(
-              title: '长按时的倍速',
-              current: _p.longPressSpeed,
-              options: const [1.5, 2.0, 2.5, 3.0],
-              label: (s) => '${s}x',
-              onPicked: (s) => _p.longPressSpeed = s,
-            ),
-          ),
-          SwitchListTile(
-            title: const Text('水平滑动'),
-            subtitle: const Text('进度跳转'),
-            value: _p.horizontalDragEnabled,
-            onChanged: (v) => _update(() => _p.horizontalDragEnabled = v),
-          ),
-          SwitchListTile(
-            title: const Text('左侧垂直滑动'),
-            subtitle: const Text('调节亮度'),
-            value: _p.verticalLeftEnabled,
-            onChanged: (v) => _update(() => _p.verticalLeftEnabled = v),
-          ),
-          SwitchListTile(
-            title: const Text('右侧垂直滑动'),
-            subtitle: const Text('调节音量'),
-            value: _p.verticalRightEnabled,
-            onChanged: (v) => _update(() => _p.verticalRightEnabled = v),
-          ),
-          const Divider(),
-          const _SectionHeader('字幕'),
-          SwitchListTile(
-            title: const Text('自动加载字幕'),
-            subtitle: const Text('打开视频时自动加载同名字幕文件'),
-            value: _p.subtitleAutoLoad,
-            onChanged: (v) => _update(() => _p.subtitleAutoLoad = v),
-          ),
-          _subtitleStyleSection(),
-          const Divider(),
-          const _SectionHeader('关于'),
-          const ListTile(
-            title: Text('Maku'),
-            subtitle: Text('基于 Flutter + libmpv（mpv / FFmpeg / libplacebo）'),
-          ),
-          ListTile(
-            title: const Text('字幕字体：MiSans'),
-            subtitle: const Text('内置 MiSans 字体由小米科技有限责任公司（Xiaomi）提供，依据《MiSans 字体知识产权许可协议》免费使用'),
-            onTap: _showMiSansLicense,
-          ),
-        ],
-      ),
+      appBar: AppBar(title: Text(widget.group.title)),
+      body: body,
     );
   }
 
