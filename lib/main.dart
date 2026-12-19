@@ -476,7 +476,10 @@ class _HomePageState extends State<HomePage> {
                           v.name,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyLarge?.copyWith(fontSize: 15),
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w400,
+                          ),
                         ),
                         Text(
                           '${formatBytes(v.sizeBytes)} · ${v.width}x${v.height}',
@@ -484,6 +487,7 @@ class _HomePageState extends State<HomePage> {
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodyMedium?.copyWith(
                             fontSize: 13,
+                            fontWeight: FontWeight.w400,
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
@@ -528,9 +532,14 @@ class _HomePageState extends State<HomePage> {
       color: Colors.white,
       fontSize: 13,
       height: 1.25,
-      fontWeight: FontWeight.w500,
+      fontWeight: FontWeight.w400,
     );
-    const metaStyle = TextStyle(color: Colors.white, fontSize: 13, height: 1.25);
+    const metaStyle = TextStyle(
+      color: Colors.white,
+      fontSize: 13,
+      height: 1.25,
+      fontWeight: FontWeight.w400,
+    );
     // Reex-style grid card: full-bleed thumbnail (letterboxed content) with
     // the file name on a translucent top strip and watched/total time +
     // resolution on a translucent bottom strip, plus a watched progress line.
