@@ -31,6 +31,7 @@ class VideoThumbnail extends StatelessWidget {
     super.key,
     required this.path,
     this.portrait = false,
+    this.contain = false,
     this.iconSize = 32,
     this.overlayText,
   });
@@ -39,6 +40,9 @@ class VideoThumbnail extends StatelessWidget {
 
   /// Portrait videos are letterboxed (like Reex); landscape ones fill the box.
   final bool portrait;
+
+  /// Always letterbox (used by the Reex-style grid cards).
+  final bool contain;
   final double iconSize;
 
   /// Optional small label drawn in the bottom-left corner (watched/total time).
@@ -69,7 +73,7 @@ class VideoThumbnail extends StatelessWidget {
               color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
               child: Image.file(
                 File(file),
-                fit: portrait ? BoxFit.contain : BoxFit.cover,
+                fit: (portrait || contain) ? BoxFit.contain : BoxFit.cover,
                 gaplessPlayback: true,
                 errorBuilder: (context, error, stackTrace) => placeholder,
               ),

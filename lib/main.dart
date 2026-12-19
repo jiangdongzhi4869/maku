@@ -475,12 +475,12 @@ class _HomePageState extends State<HomePage> {
       builder: (context, constraints) {
         final cols = (constraints.maxWidth / 190).floor().clamp(2, 6);
         return GridView.builder(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(16),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: cols,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            mainAxisExtent: 196,
+            mainAxisSpacing: 16,
+            crossAxisSpacing: 16,
+            childAspectRatio: 1.92,
           ),
           itemCount: visible.length,
           itemBuilder: (context, index) => _gridItem(context, visible[index], all),
@@ -492,72 +492,115 @@ class _HomePageState extends State<HomePage> {
   Widget _gridItem(BuildContext context, VideoItem v, List<VideoItem> all) {
     final cs = Theme.of(context).colorScheme;
     final fav = _isFav(v.path);
+    final entry = MakuStore.instance.history[v.path];
+    final total = v.durationMs ~/ 1000;
+    var watched = entry == null ? 0 : entry.position.floor();
+    if (watched < 0) watched = 0;
+    if (total > 0 && watched > total) watched = total;
+    final progress = total > 0 ? (watched / total).clamp(0.0, 1.0) : 0.0;
+    final showResolution =
+        v.width > 0 && v.height > 0 && (v.width >= 1280 || v.height >= 720);
+    const scrim = Color(0x59000000); // black 35%, same as Reex
+    const titleStyle = TextStyle(
+      color: Colors.white,
+      fontSize: 13,
+      height: 1.25,
+      fontWeight: FontWeight.w500,
+    );
+    const metaStyle = TextStyle(color: Colors.white, fontSize: 13, height: 1.25);
+    // Reex-style grid card: full-bleed thumbnail (letterboxed content) with
+    // the file name on a translucent top strip and watched/total time +
+    // resolution on a translucent bottom strip, plus a watched progress line.
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => _openPlayer(v, all),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: VideoThumbnail(
-                      path: v.path,
-                      portrait: v.height > v.width,
-                      iconSize: 44,
-                      overlayText: _thumbTimeLabel(v),
+        child: AspectRatio(
+          aspectRatio: 1.92,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              VideoThumbnail(
+                path: v.path,
+                portrait: v.height > v.width,
+                contain: true,
+                iconSize: 40,
+              ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: ColoredBox(
+                  color: scrim,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 0, 34, 0),
+                    child: Text(
+                      v.name,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: titleStyle,
                     ),
                   ),
-                  Positioned(
-                    top: 0,
-                    right: 0,
-                    child: IconButton(
-                      tooltip: fav ? '取消收藏' : '收藏',
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(
-                        fav ? Icons.star : Icons.star_border,
-                        size: 22,
-                        color: fav ? Colors.amber : Colors.white70,
-                        shadows: fav
-                            ? const [
-                                Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 1)),
-                              ]
-                            : null,
+                ),
+              ),
+              Positioned(
+                top: 2,
+                right: 2,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _toggleFavorite(v.path),
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: Icon(
+                      fav ? Icons.star : Icons.star_border,
+                      size: 18,
+                      color: fav ? Colors.amber : Colors.white,
+                      shadows: fav
+                          ? const [
+                              Shadow(color: Colors.black87, blurRadius: 1, offset: Offset(0, 1)),
+                            ]
+                          : null,
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: ColoredBox(
+                  color: scrim,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Row(
+                          children: [
+                            Text(_thumbTimeLabel(v), style: metaStyle),
+                            const Spacer(),
+                            if (showResolution)
+                              Text('${v.width}x${v.height}', style: metaStyle),
+                          ],
+                        ),
                       ),
-                      onPressed: () => _toggleFavorite(v.path),
-                    ),
+                      SizedBox(
+                        height: 3.5,
+                        width: double.infinity,
+                        child: FractionallySizedBox(
+                          alignment: Alignment.centerLeft,
+                          widthFactor: progress,
+                          child: ColoredBox(color: cs.primary),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    v.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    formatBytes(v.sizeBytes),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
