@@ -364,30 +364,58 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildList(BuildContext context, List<VideoItem> visible, List<VideoItem> all) {
+    final theme = Theme.of(context);
     return ListView.separated(
       itemCount: visible.length,
       separatorBuilder: (context, index) => const Divider(height: 1),
       itemBuilder: (context, index) {
         final v = visible[index];
-        return ListTile(
-          leading: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: SizedBox(
-              width: 128,
-              height: 72,
-              child: VideoThumbnail(
-                path: v.path,
-                portrait: v.height > v.width,
-                iconSize: 28,
-              ),
+        // Not a ListTile: its leading slot is capped at 56dp high, which
+        // squashes a 16:9 thumbnail. A plain row lets the 128x72 thumbnail
+        // keep its real aspect ratio.
+        return InkWell(
+          onTap: () => _openPlayer(v, all),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(
+                    width: 128,
+                    height: 72,
+                    child: VideoThumbnail(
+                      path: v.path,
+                      portrait: v.height > v.width,
+                      iconSize: 28,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        v.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyLarge,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${formatDuration(Duration(milliseconds: v.durationMs))} · '
+                        '${formatBytes(v.sizeBytes)} · ${v.width}x${v.height}${_watchedSuffix(v)}',
+                        style: theme.textTheme.bodyMedium
+                            ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
-          title: Text(v.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-          subtitle: Text(
-            '${formatDuration(Duration(milliseconds: v.durationMs))} · '
-            '${formatBytes(v.sizeBytes)} · ${v.width}x${v.height}${_watchedSuffix(v)}',
-          ),
-          onTap: () => _openPlayer(v, all),
         );
       },
     );
