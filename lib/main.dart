@@ -513,11 +513,11 @@ class _HomePageState extends State<HomePage> {
                   padding: const EdgeInsets.fromLTRB(5, 4, 5, 0),
                   child: Text(
                     v.name,
-                    maxLines: 3,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 11,
+                      fontSize: 8,
                       height: 1.25,
                       fontWeight: FontWeight.w400,
                     ),
