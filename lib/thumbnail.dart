@@ -43,6 +43,7 @@ class VideoThumbnail extends StatelessWidget {
     this.contain = false,
     this.iconSize = 32,
     this.overlayText,
+    this.overlayFontSize = 11,
     this.strategy = 'position',
     this.position = 0.5,
   });
@@ -62,6 +63,7 @@ class VideoThumbnail extends StatelessWidget {
 
   /// Optional small label drawn in the bottom-left corner (watched/total time).
   final String? overlayText;
+  final double overlayFontSize;
 
   @override
   Widget build(BuildContext context) {
@@ -106,9 +108,9 @@ class VideoThumbnail extends StatelessWidget {
             bottom: 5,
             child: Text(
               overlayText!,
-              style: const TextStyle(
+              style: TextStyle(
                 color: Colors.white,
-                fontSize: 11,
+                fontSize: overlayFontSize,
                 height: 1.0,
                 fontWeight: FontWeight.w400,
               ),

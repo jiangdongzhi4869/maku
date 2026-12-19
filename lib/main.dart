@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'format.dart';
-import 'history_page.dart';
 import 'mpv.dart';
 import 'network_page.dart';
 import 'player_page.dart';
@@ -370,16 +369,6 @@ class _HomePageState extends State<HomePage> {
                   icon: Icon(_lib.viewMode == 'grid' ? Icons.view_list : Icons.grid_view),
                   onPressed: _toggleViewMode,
                 ),
-                IconButton(
-                  tooltip: '播放记录',
-                  icon: const Icon(Icons.history),
-                  onPressed: () async {
-                    await Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => const HistoryPage()),
-                    );
-                    if (mounted) setState(() {});
-                  },
-                ),
               ],
       ),
       body: _buildBody(context),
@@ -445,22 +434,8 @@ class _HomePageState extends State<HomePage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.only(left: 16, right: 8),
-            child: Row(
-              children: [
-                Text('继续观看', style: theme.textTheme.titleSmall),
-                const Spacer(),
-                TextButton(
-                  onPressed: () async {
-                    await Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => const HistoryPage()),
-                    );
-                    if (mounted) setState(() {});
-                  },
-                  child: const Text('播放记录'),
-                ),
-              ],
-            ),
+            padding: const EdgeInsets.only(left: 16, right: 16),
+            child: Text('继续观看', style: theme.textTheme.titleSmall),
           ),
           SizedBox(
             height: 63,
@@ -502,6 +477,7 @@ class _HomePageState extends State<HomePage> {
                 portrait: v.height > v.width,
                 iconSize: 24,
                 overlayText: _thumbTimeLabel(v),
+                overlayFontSize: 9,
                 strategy: _lib.thumbStrategy,
                 position: _lib.thumbPosition,
               ),
@@ -517,7 +493,7 @@ class _HomePageState extends State<HomePage> {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 8,
+                      fontSize: 9,
                       height: 1.25,
                       fontWeight: FontWeight.w400,
                     ),
