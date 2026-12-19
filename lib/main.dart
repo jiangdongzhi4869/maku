@@ -509,7 +509,7 @@ class _HomePageState extends State<HomePage> {
             crossAxisCount: cols,
             mainAxisSpacing: 16,
             crossAxisSpacing: 16,
-            childAspectRatio: 1.92,
+            childAspectRatio: 16 / 9,
           ),
           itemCount: visible.length,
           itemBuilder: (context, index) => _gridItem(context, visible[index], all),
