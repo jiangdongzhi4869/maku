@@ -437,6 +437,39 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     });
   }
 
+  /// OSD text without a background box: white 23sp with a black outline.
+  Widget _osdText(String text) {
+    const base = TextStyle(color: Colors.white, fontSize: 23, height: 1.2);
+    final stroke = TextStyle(
+      fontSize: 23,
+      height: 1.2,
+      foreground: Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4.0
+        ..strokeJoin = StrokeJoin.round
+        ..color = Colors.black,
+    );
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: stroke,
+        ),
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: base,
+        ),
+      ],
+    );
+  }
+
   // ---- playlist ----
 
   /// Called when the current file reaches EOF: advance to the next entry.
@@ -1487,22 +1520,30 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
               child: Text('Error: $_error', style: const TextStyle(color: Colors.redAccent)),
             ),
           if (_osd != null)
-            Center(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.6),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.6),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    _osd!,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 22),
-                  ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: LayoutBuilder(
+                  builder: (ctx, box) {
+                    return Stack(
+                      children: [
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          // Centered horizontally, ~1/4 of the screen height from the top.
+                          top: box.maxHeight * 0.25,
+                          child: FractionalTranslation(
+                            translation: const Offset(0, -0.5),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(maxWidth: screen.width * 0.6),
+                                child: _osdText(_osd!),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
