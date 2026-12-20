@@ -119,6 +119,10 @@ flutter build apk --debug --target-platform android-arm64    # or --release
 The APK is built for **arm64-v8a only** (`abiFilters` in `android/app/build.gradle.kts`); the other
 ABIs inside the libmpv AAR are excluded on purpose.
 
+Debug builds use the application ID `io.github.jiangdongzhi4869.maku.debug` and the label
+"Maku Debug", so a debug build can be installed side by side with the release build (which keeps
+`io.github.jiangdongzhi4869.maku`).
+
 ## Known limitations & roadmap
 - UI theme polish (including a more translucent playlist sheet) is planned
 - Frame interpolation is being prototyped separately (AI model + Vulkan pipeline); not integrated yet

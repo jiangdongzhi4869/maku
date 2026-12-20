@@ -110,6 +110,9 @@ flutter build apk --debug --target-platform android-arm64    # 或 --release
 APK 只构建 **arm64-v8a**（`android/app/build.gradle.kts` 中的 `abiFilters`）；libmpv AAR 里的其他
 ABI 被有意排除。
 
+debug 构建使用 `io.github.jiangdongzhi4869.maku.debug` 作为 applicationId、名称显示为
+「Maku Debug」，因此可以和正式版（`io.github.jiangdongzhi4869.maku`）同时安装、共存。
+
 ## 已知限制与后续计划
 - 主题美化（含播放列表降低透明度）计划中
 - 插帧功能正在单独做原型（AI 模型 + Vulkan 管线），尚未集成
