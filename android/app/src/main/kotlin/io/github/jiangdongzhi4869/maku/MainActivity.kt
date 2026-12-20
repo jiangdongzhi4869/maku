@@ -63,6 +63,16 @@ class MainActivity : FlutterActivity() {
     private var textureRegistry: TextureRegistry? = null
     private var videoTextureEntry: TextureRegistry.SurfaceTextureEntry? = null
     private var videoTextureSurface: Surface? = null
+    private var videoTextureWidth = 0
+    private var videoTextureHeight = 0
+
+    // Custom floating PiP window (TYPE_APPLICATION_OVERLAY), shown instead of
+    // the system PiP mode so the controls match the app's own design.
+    private var pipOverlay: PipOverlay? = null
+    private var pendingPipWidth = 0
+    private var pendingPipHeight = 0
+    private var pendingPipExitNotify = false
+    private val pipExitNotifyTask = Runnable { notifyPipExited() }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -75,7 +85,10 @@ class MainActivity : FlutterActivity() {
         textureRegistry = flutterEngine.renderer
 
         engine.onProperty = { name, value ->
-            mainHandler.post { channel.invokeMethod("property", mapOf("name" to name, "value" to value)) }
+            mainHandler.post {
+                channel.invokeMethod("property", mapOf("name" to name, "value" to value))
+                pipOverlay?.onMpvProperty(name, value)
+            }
         }
         engine.onFileLoaded = {
             mainHandler.post { channel.invokeMethod("fileLoaded", null) }
@@ -201,8 +214,16 @@ class MainActivity : FlutterActivity() {
                     result.success(setVolumePercent(call.argument<Double>("percent") ?: 100.0))
                 }
                 "release" -> {
+                    dismissPipOverlay()
                     engine.release()
                     releaseVideoTexture()
+                    result.success(null)
+                }
+                "hasOverlayPermission" -> {
+                    result.success(Settings.canDrawOverlays(this))
+                }
+                "requestOverlayPermission" -> {
+                    requestOverlayPermission()
                     result.success(null)
                 }
                 "createVideoTexture" -> createVideoTexture(
@@ -738,17 +759,179 @@ class MainActivity : FlutterActivity() {
         return volumeState()
     }
 
-    /** Enters Android picture-in-picture mode with the video's aspect ratio. */
+    /**
+     * Enters picture-in-picture with the video's aspect ratio.
+     *
+     * Prefers a custom floating overlay window (own controls, no system PiP
+     * menu/scrim). It needs the "display over other apps" permission; when it
+     * is missing the system permission page is opened and the pending request
+     * is resumed automatically in [onResume] after the user grants it.
+     *
+     * Returns "started", "need_permission" or "failed".
+     */
     private fun enterPip(width: Int, height: Int, result: MethodChannel.Result) {
-        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-            result.success(false)
+        if (pipOverlay != null) {
+            result.success("started")
             return
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            pendingPipWidth = width
+            pendingPipHeight = height
+            if (requestOverlayPermission()) {
+                result.success("need_permission")
+            } else {
+                pendingPipWidth = 0
+                pendingPipHeight = 0
+                result.success(enterSystemPip(width, height))
+            }
+            return
+        }
+        if (startCustomPip(width, height)) {
+            result.success("started")
+        } else {
+            result.success(enterSystemPip(width, height))
+        }
+    }
+
+    private fun requestOverlayPermission(): Boolean {
+        return try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName"),
+                )
+            )
+            true
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+                true
+            } catch (e2: Exception) {
+                android.util.Log.i("maku", "overlay permission settings unavailable: $e2")
+                false
+            }
+        }
+    }
+
+    /** Shows the custom floating PiP window and moves the app to the home screen. */
+    private fun startCustomPip(width: Int, height: Int): Boolean {
+        val engine = mpvEngine ?: return false
+        if (pipOverlay != null) return true
+        val w = if (width > 0) width else 16
+        val h = if (height > 0) height else 9
+        return try {
+            val overlay = PipOverlay(this, engine, object : PipOverlay.Listener {
+                override fun onRequestFullscreen(overlay: PipOverlay) = returnFromPip()
+                override fun onRequestClose(overlay: PipOverlay) = closePipOverlay()
+            })
+            val pos = engine.getDoubleProperty("time-pos") ?: 0.0
+            val dur = engine.getDoubleProperty("duration") ?: 0.0
+            overlay.show(
+                w,
+                h,
+                (pos * 1000).toLong().coerceAtLeast(0L),
+                (dur * 1000).toLong().coerceAtLeast(0L),
+            )
+            pipOverlay = overlay
+            channel?.invokeMethod("pipChanged", mapOf("inPip" to true, "custom" to true))
+            goHome()
+            android.util.Log.i("maku", "custom PiP started ${w}x$h")
+            true
+        } catch (e: Exception) {
+            android.util.Log.i("maku", "startCustomPip failed: $e")
+            pipOverlay?.let { it.dismiss() }
+            pipOverlay = null
+            false
+        }
+    }
+
+    private fun goHome() {
+        try {
+            startActivity(
+                Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        } catch (e: Exception) {
+            android.util.Log.i("maku", "goHome failed: $e")
+        }
+    }
+
+    /** PiP "back to fullscreen": move mpv back to the Flutter texture, dismiss overlay. */
+    private fun returnFromPip() {
+        val overlay = pipOverlay ?: return
+        val engine = mpvEngine
+        val tex = videoTextureSurface
+        if (engine != null && tex != null) {
+            if (videoTextureWidth > 0 && videoTextureHeight > 0) {
+                engine.setSurfaceSize(videoTextureWidth, videoTextureHeight)
+            }
+            engine.attachSurface(tex)
+        } else {
+            engine?.detachSurface()
+        }
+        // Bring the activity back while the overlay window is still visible:
+        // MIUI only allows starting activities from the background (and the
+        // system only grants the SYSTEM_ALERT_WINDOW exemption) while the
+        // overlay is actually showing.
+        bringAppToFront()
+        pipOverlay = null
+        overlay.dismiss()
+        // Tell Flutter after the activity is back in front so its layout (and
+        // the texture size) has settled on the fullscreen size.
+        pendingPipExitNotify = true
+        mainHandler.removeCallbacks(pipExitNotifyTask)
+        mainHandler.postDelayed(pipExitNotifyTask, 900)
+        android.util.Log.i("maku", "returned from custom PiP")
+    }
+
+    private fun notifyPipExited() {
+        if (!pendingPipExitNotify) return
+        pendingPipExitNotify = false
+        mainHandler.removeCallbacks(pipExitNotifyTask)
+        channel?.invokeMethod("pipChanged", mapOf("inPip" to false, "custom" to true))
+    }
+
+    private fun bringAppToFront() {
+        try {
+            val intent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            android.util.Log.i("maku", "bringAppToFront failed: $e")
+        }
+    }
+
+    /** PiP close button: remove the overlay, stop playback and close the player. */
+    private fun closePipOverlay() {
+        val overlay = pipOverlay ?: return
+        pipOverlay = null
+        overlay.dismiss()
+        val engine = mpvEngine
+        engine?.detachSurface()
+        engine?.release()
+        releaseVideoTexture()
+        channel?.invokeMethod("pipClosed", null)
+        android.util.Log.i("maku", "closed custom PiP")
+    }
+
+    private fun dismissPipOverlay() {
+        val overlay = pipOverlay ?: return
+        pipOverlay = null
+        overlay.dismiss()
+    }
+
+    /** System PiP fallback (used only when the overlay permission page cannot be opened). */
+    private fun enterSystemPip(width: Int, height: Int): String {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            return "failed"
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isInPictureInPictureMode) {
-            result.success(true)
-            return
+            return "started"
         }
-        try {
+        return try {
             val w = if (width > 0) width else 16
             val h = if (height > 0) height else 9
             // Android only accepts aspect ratios roughly within 0.42 .. 2.39.
@@ -756,10 +939,46 @@ class MainActivity : FlutterActivity() {
             val params = PictureInPictureParams.Builder()
                 .setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
                 .build()
-            result.success(enterPictureInPictureMode(params))
+            if (enterPictureInPictureMode(params)) "started" else "failed"
         } catch (e: Exception) {
-            result.error("pip_failed", e.message, null)
+            android.util.Log.i("maku", "enterSystemPip failed: $e")
+            "failed"
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (pendingPipExitNotify) {
+            mainHandler.removeCallbacks(pipExitNotifyTask)
+            mainHandler.postDelayed(pipExitNotifyTask, 150)
+        }
+        val pw = pendingPipWidth
+        val ph = pendingPipHeight
+        if (pw > 0 && ph > 0) {
+            pendingPipWidth = 0
+            pendingPipHeight = 0
+            if (pipOverlay == null && Settings.canDrawOverlays(this)) {
+                // Returning from the overlay permission page with the permission granted.
+                mainHandler.postDelayed({
+                    if (pipOverlay == null && Settings.canDrawOverlays(this)) {
+                        if (!startCustomPip(pw, ph)) {
+                            channel?.invokeMethod("pipFailed", null)
+                        }
+                    }
+                }, 150)
+            } else if (pipOverlay == null) {
+                channel?.invokeMethod("pipPermissionDenied", null)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        pipOverlay?.let {
+            pipOverlay = null
+            it.dismiss()
+        }
+        mainHandler.removeCallbacks(pipExitNotifyTask)
+        super.onDestroy()
     }
 
     // ---- texture based video surface (for PiP / rotation stability) ----
@@ -779,6 +998,8 @@ class MainActivity : FlutterActivity() {
             val surface = Surface(entry.surfaceTexture())
             videoTextureEntry = entry
             videoTextureSurface = surface
+            videoTextureWidth = w
+            videoTextureHeight = h
             mpvEngine?.setSurfaceSize(w, h)
             mpvEngine?.attachSurface(surface)
             android.util.Log.i("maku", "createVideoTexture id=${entry.id()} ${w}x$h")
@@ -796,7 +1017,11 @@ class MainActivity : FlutterActivity() {
         val h = height.coerceIn(64, 4096)
         try {
             entry.surfaceTexture().setDefaultBufferSize(w, h)
-            mpvEngine?.setSurfaceSize(w, h)
+            videoTextureWidth = w
+            videoTextureHeight = h
+            // While the custom PiP overlay is active mpv renders into the
+            // overlay SurfaceView, whose own size is managed by PipOverlay.
+            if (pipOverlay == null) mpvEngine?.setSurfaceSize(w, h)
             android.util.Log.i("maku", "resizeVideoTexture ${w}x$h")
         } catch (e: Exception) {
             android.util.Log.i("maku", "resizeVideoTexture failed: $e")
@@ -814,6 +1039,8 @@ class MainActivity : FlutterActivity() {
         }
         videoTextureSurface = null
         videoTextureEntry = null
+        videoTextureWidth = 0
+        videoTextureHeight = 0
     }
 
     /**

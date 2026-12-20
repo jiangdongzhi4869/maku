@@ -235,9 +235,23 @@ class MakuMpv {
   /// Opens [url] in the system browser.
   Future<void> openUrl(String url) => channel.invokeMethod<void>('openUrl', {'url': url});
 
-  /// Enters Android picture-in-picture mode using the video's aspect ratio.
-  Future<bool> enterPip({int width = 16, int height = 9}) async =>
-      (await channel.invokeMethod<bool>('enterPip', {'width': width, 'height': height})) ?? false;
+  /// Enters picture-in-picture using the video's aspect ratio.
+  ///
+  /// Returns 'started', 'need_permission' (the system "display over other
+  /// apps" permission page was opened; PiP starts automatically after it is
+  /// granted and the user returns) or 'failed'.
+  Future<String> enterPip({int width = 16, int height = 9}) async =>
+      (await channel.invokeMethod<String>('enterPip', {'width': width, 'height': height})) ??
+      'failed';
+
+  /// Whether the app may draw over other apps (required for the custom PiP
+  /// floating window).
+  Future<bool> hasOverlayPermission() async =>
+      (await channel.invokeMethod<bool>('hasOverlayPermission')) ?? false;
+
+  /// Opens the system "display over other apps" permission page for Maku.
+  Future<void> requestOverlayPermission() =>
+      channel.invokeMethod<void>('requestOverlayPermission');
 
   /// Saves the current frame (with subtitles) as PNG into Pictures/Maku.
   /// Returns the saved location, or null if it failed.

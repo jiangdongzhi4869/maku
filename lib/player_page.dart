@@ -52,6 +52,10 @@ class _PlayerPageState extends State<PlayerPage> {
   // Controls & OSD.
   bool _controlsVisible = true;
   bool _inPip = false;
+  // True while the PiP is Maku's own floating overlay window (instead of the
+  // system PiP mode): the Flutter window is in the background then, so its
+  // layout changes must not resize the video texture.
+  bool _customPip = false;
   Timer? _hideTimer;
   String? _osd;
   Timer? _osdTimer;
@@ -194,6 +198,7 @@ class _PlayerPageState extends State<PlayerPage> {
   /// existing texture and the buffer is updated once resizing settles; when
   /// the aspect changes (entering/exiting PiP) the buffer is updated at once.
   void _onLayoutSize(Size size, double dpr) {
+    if (_inPip && _customPip) return;
     var w = (size.width * dpr).round();
     var h = (size.height * dpr).round();
     if (w < 64 || h < 64) return;
@@ -325,19 +330,39 @@ class _PlayerPageState extends State<PlayerPage> {
       case 'pipChanged':
         final args = call.arguments as Map<Object?, Object?>?;
         final inPip = args?['inPip'] == true;
+        final custom = args?['custom'] == true;
         _hideTimer?.cancel();
         _osdTimer?.cancel();
         setState(() {
           _inPip = inPip;
+          _customPip = inPip && custom;
           if (inPip) {
             _controlsVisible = false;
             _osd = null;
             _dragSeeking = false;
           } else {
+            _customPip = false;
             _controlsVisible = true;
           }
         });
         if (!inPip) _scheduleHide();
+      case 'pipClosed':
+        // The floating PiP window was closed: stop the player page in the
+        // background so the app is back at the home screen next time.
+        _hideTimer?.cancel();
+        _osdTimer?.cancel();
+        setState(() {
+          _inPip = false;
+          _customPip = false;
+          _controlsVisible = true;
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) Navigator.of(context).maybePop();
+        });
+      case 'pipFailed':
+        _showOsd('无法进入画中画');
+      case 'pipPermissionDenied':
+        _showOsd('未授予「显示在其他应用上层」权限');
     }
   }
 
@@ -877,8 +902,13 @@ class _PlayerPageState extends State<PlayerPage> {
     final w = _videoDw > 0 ? _videoDw : (_current.width > 0 ? _current.width : 16);
     final h = _videoDh > 0 ? _videoDh : (_current.height > 0 ? _current.height : 9);
     try {
-      final ok = await MakuMpv.instance.enterPip(width: w, height: h);
-      if (!ok && mounted) _showOsd('无法进入画中画');
+      final status = await MakuMpv.instance.enterPip(width: w, height: h);
+      if (!mounted) return;
+      if (status == 'need_permission') {
+        _showOsd('请允许「显示在其他应用上层」权限，返回后自动进入画中画');
+      } else if (status != 'started') {
+        _showOsd('无法进入画中画');
+      }
     } catch (e) {
       if (mounted) _showOsd('无法进入画中画：$e');
     }

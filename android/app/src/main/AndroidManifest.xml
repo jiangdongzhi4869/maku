@@ -18,6 +18,9 @@
     <uses-permission
         android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- Optional special access ("显示在其他应用上层"): used for the custom
+         floating picture-in-picture window with the app's own controls. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:label="maku"

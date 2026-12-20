@@ -109,6 +109,9 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage>
   /// null while the WRITE_SETTINGS check is still running.
   bool? _canWriteSettings;
 
+  /// null while the "display over other apps" check is still running.
+  bool? _canDrawOverlays;
+
   @override
   void initState() {
     super.initState();
@@ -132,6 +135,10 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage>
     try {
       final ok = await MakuMpv.instance.hasWriteSettings();
       if (mounted) setState(() => _canWriteSettings = ok);
+    } catch (_) {}
+    try {
+      final ok = await MakuMpv.instance.hasOverlayPermission();
+      if (mounted) setState(() => _canDrawOverlays = ok);
     } catch (_) {}
   }
 
@@ -578,6 +585,25 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage>
             onPicked: (o) => _p.hwdec = o,
           ),
         ),
+        ListTile(
+          leading: const Icon(Icons.picture_in_picture_alt_outlined),
+          title: const Text('画中画悬浮窗权限'),
+          subtitle: const Text(
+            '「显示在其他应用上层」权限用于桌面画中画小窗：点击小窗显示左上角返回全屏、右上角关闭和底部细进度条，不显示系统画中画菜单',
+          ),
+          trailing: Text(
+            _canDrawOverlays == true ? '已授权' : '去授权',
+            style: _canDrawOverlays == true
+                ? null
+                : TextStyle(color: Theme.of(context).colorScheme.primary),
+          ),
+          onTap: _canDrawOverlays == true
+              ? null
+              : () async {
+                  await MakuMpv.instance.requestOverlayPermission();
+                  await _checkWriteSettings();
+                },
+        ),
       ],
     );
   }
@@ -788,6 +814,11 @@ class _PermissionsPage extends StatelessWidget {
       Icons.brightness_medium_outlined,
       '修改系统设置（WRITE_SETTINGS）',
       '可选的特殊权限，仅用于在播放视频时滑动调节屏幕亮度时修改手机的实际亮度（按系统亮度百分比显示）。未授权时亮度只在本应用窗口内生效；可在「设置 → 手势 → 系统亮度控制权限」中开启。退出播放时会释放亮度控制并恢复原来的自动亮度状态。',
+    ),
+    (
+      Icons.picture_in_picture_alt_outlined,
+      '显示在其他应用上层（SYSTEM_ALERT_WINDOW）',
+      '可选的特殊权限，用于在桌面上显示自定义画中画小窗（由 Maku 自己绘制返回全屏、关闭按钮和细进度条，而非系统画中画菜单）。首次点击画中画按钮时会跳转申请；也可在「设置 → 播放器 → 画中画悬浮窗权限」中开启。该权限只用于显示播放小窗，不会覆盖其他应用界面。',
     ),
   ];
 
