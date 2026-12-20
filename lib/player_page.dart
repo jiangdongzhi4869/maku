@@ -1207,8 +1207,11 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
         ? Colors.white38
         : (active ? Theme.of(context).colorScheme.primary : Colors.white);
     return IconButton(
-      icon: Icon(icon, color: color),
+      icon: Icon(icon, color: color, size: 24),
       tooltip: tooltip,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 44, height: 36),
+      style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
       onPressed: onPressed,
     );
   }
@@ -1236,13 +1239,10 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
           '上一个',
           _index > 0 ? () => _playIndex(_index - 1) : null,
         ),
-        IconButton(
-          icon: Icon(
-            _eof ? Icons.replay : (_paused ? Icons.play_arrow : Icons.pause),
-            color: Colors.white,
-          ),
-          tooltip: _eof ? '重播' : (_paused ? '播放' : '暂停'),
-          onPressed: _togglePlayPause,
+        _barButton(
+          _eof ? Icons.replay : (_paused ? Icons.play_arrow : Icons.pause),
+          _eof ? '重播' : (_paused ? '播放' : '暂停'),
+          _togglePlayPause,
         ),
         _barButton(
           Icons.skip_next,
@@ -1591,17 +1591,32 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                                 style: const TextStyle(color: Colors.white, fontSize: 13),
                               ),
                               Expanded(
-                                child: Slider(
-                                  value: shownPos.clamp(0.0, max),
-                                  max: max,
-                                  onChanged: (v) => setState(() {
-                                    _dragSeeking = true;
-                                    _dragValue = v;
-                                  }),
-                                  onChangeEnd: (v) {
-                                    _dragSeeking = false;
-                                    MakuMpv.instance.seek(v);
-                                  },
+                                // Compact seek row: 34dp instead of the default 48dp.
+                                child: SizedBox(
+                                  height: 34,
+                                  child: SliderTheme(
+                                    data: Theme.of(context).sliderTheme.copyWith(
+                                      trackHeight: 4,
+                                      thumbShape: const RoundSliderThumbShape(
+                                        enabledThumbRadius: 8,
+                                      ),
+                                      overlayShape: const RoundSliderOverlayShape(
+                                        overlayRadius: 16,
+                                      ),
+                                    ),
+                                    child: Slider(
+                                      value: shownPos.clamp(0.0, max),
+                                      max: max,
+                                      onChanged: (v) => setState(() {
+                                        _dragSeeking = true;
+                                        _dragValue = v;
+                                      }),
+                                      onChangeEnd: (v) {
+                                        _dragSeeking = false;
+                                        MakuMpv.instance.seek(v);
+                                      },
+                                    ),
+                                  ),
                                 ),
                               ),
                               Text(
