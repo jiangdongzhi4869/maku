@@ -445,7 +445,8 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
       height: 1.2,
       foreground: Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 4.0
+        // Half of the stroke lies outside the glyph: 1.0 -> 0.5dp visible edge.
+        ..strokeWidth = 1.0
         ..strokeJoin = StrokeJoin.round
         ..color = Colors.black,
     );
