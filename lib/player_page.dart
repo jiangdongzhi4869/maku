@@ -177,7 +177,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _applySubtitleStyle() async {
     final s = _sub;
     final props = <String, String>{
-      'sub-font': 'MiSans',
+      'sub-font': s.fontFamily,
       'sub-font-size': '${s.fontSize}',
       'sub-color': SubtitleSettings.mpvColor(s.textColor),
       'sub-border-color': SubtitleSettings.mpvColor(s.outlineColor),

@@ -149,6 +149,15 @@ class MakuMpv {
   /// the app cache. Returns the local path, or null if the user cancelled.
   Future<String?> pickSubtitle() => channel.invokeMethod<String>('pickSubtitle');
 
+  /// Opens the system document picker to choose a third-party subtitle font
+  /// (.ttf / .otf). The font is copied into app storage; returns its family
+  /// name, local path and original file name, or null if cancelled.
+  Future<Map<String, String>?> pickFontFile() async {
+    final raw = await channel.invokeMethod<Map<Object?, Object?>>('pickFontFile');
+    if (raw == null) return null;
+    return raw.map((k, v) => MapEntry('$k', '$v'));
+  }
+
   /// Opens [url] in the system browser.
   Future<void> openUrl(String url) => channel.invokeMethod<void>('openUrl', {'url': url});
 

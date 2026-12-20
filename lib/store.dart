@@ -39,8 +39,8 @@ class HistorySettings {
   }
 }
 
-/// Subtitle look (mirrors mpv's sub-* options). The font itself is always the
-/// bundled MiSans face; the remaining fields tune its appearance.
+/// Subtitle look (mirrors mpv's sub-* options): family, size, colours and
+/// outline/shadow, applied on top of the loaded subtitles.
 class SubtitleSettings {
   int fontSize = 55;
   int textColor = 0xFFFFFFFF;
@@ -52,6 +52,14 @@ class SubtitleSettings {
   /// When true, the style above also overrides ASS subtitles' own styling.
   bool assOverride = false;
 
+  /// Active subtitle font family (bundled 'MiSans' or a loaded third-party font).
+  String fontFamily = 'MiSans';
+
+  /// Last loaded third-party font; kept so it can be switched back to.
+  String? customFontFamily;
+  String? customFontName;
+  String? customFontPath;
+
   Map<String, Object?> toJson() => {
         'subFontSize': fontSize,
         'subTextColor': textColor,
@@ -60,6 +68,10 @@ class SubtitleSettings {
         'subShadowOffset': shadowOffset,
         'subBold': bold,
         'subAssOverride': assOverride,
+        'subFontFamily': fontFamily,
+        'subCustomFontFamily': customFontFamily,
+        'subCustomFontName': customFontName,
+        'subCustomFontPath': customFontPath,
       };
 
   void applyJson(Map<String, Object?> j) {
@@ -70,6 +82,11 @@ class SubtitleSettings {
     shadowOffset = (j['subShadowOffset'] as num?)?.toDouble() ?? shadowOffset;
     bold = j['subBold'] as bool? ?? bold;
     assOverride = j['subAssOverride'] as bool? ?? assOverride;
+    final ff = j['subFontFamily'] as String?;
+    if (ff != null && ff.isNotEmpty) fontFamily = ff;
+    customFontFamily = j['subCustomFontFamily'] as String? ?? customFontFamily;
+    customFontName = j['subCustomFontName'] as String? ?? customFontName;
+    customFontPath = j['subCustomFontPath'] as String? ?? customFontPath;
   }
 
   /// mpv colour syntax: `r/g/b/a` with each component in 0.0–1.0.

@@ -34,6 +34,7 @@ class MainActivity : FlutterActivity() {
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingSubtitleResult: MethodChannel.Result? = null
     private var subtitlePickerOrientation: Int? = null
+    private var pendingFontResult: MethodChannel.Result? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("maku", MODE_PRIVATE) }
 
@@ -222,6 +223,7 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "pickSubtitle" -> pickSubtitle(result)
+                "pickFontFile" -> pickFontFile(result)
                 "openUrl" -> {
                     val url = call.argument<String>("url") ?: ""
                     try {
@@ -336,16 +338,83 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /** System document picker for a third-party .ttf / .otf subtitle font. */
+    private fun pickFontFile(result: MethodChannel.Result) {
+        if (pendingFontResult != null) {
+            result.error("busy", "A font picker is already open", null)
+            return
+        }
+        pendingFontResult = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            putExtra(
+                "android.provider.extra.INITIAL_URI",
+                Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload"),
+            )
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQUEST_FONT_PICK)
+        } catch (e: Exception) {
+            pendingFontResult = null
+            result.error("pick_failed", e.message ?: "$e", null)
+        }
+    }
+
+    /** URI carried by a picker result: `data` first, then the first clip item. */
+    private fun pickResultUri(data: Intent?): Uri? =
+        data?.data ?: data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+
+    private fun handleFontPickerResult(resultCode: Int, data: Intent?) {
+        val result = pendingFontResult ?: return
+        pendingFontResult = null
+        val uri = pickResultUri(data)
+        if (resultCode != RESULT_OK || uri == null) {
+            result.success(null)
+            return
+        }
+        var name = "font.ttf"
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) c.getString(idx)?.let { if (it.isNotBlank()) name = it }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        name = name.substringAfterLast('/').substringAfterLast('\\')
+        val displayName = name
+        Thread {
+            try {
+                val info = FontSupport.copyAndReadFamily(applicationContext, uri, displayName)
+                mainHandler.post { result.success(info) }
+            } catch (e: Exception) {
+                mainHandler.post { result.error("font_failed", e.message ?: "$e", null) }
+            }
+        }.start()
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
+        try {
+            super.onActivityResult(requestCode, resultCode, data)
+        } catch (e: Exception) {
+            android.util.Log.i("maku", "super.onActivityResult failed: $e")
+        }
+        if (requestCode == REQUEST_FONT_PICK) {
+            handleFontPickerResult(resultCode, data)
+            return
+        }
         if (requestCode != REQUEST_SUBTITLE_PICK) return
         requestedOrientation =
             subtitlePickerOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         subtitlePickerOrientation = null
         val result = pendingSubtitleResult
         pendingSubtitleResult = null
-        val uri = data?.data
+        val uri = pickResultUri(data)
         if (resultCode != RESULT_OK || uri == null) {
             result?.success(null)
             return
@@ -537,5 +606,6 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val REQUEST_VIDEO_PERMISSION = 4201
         private const val REQUEST_SUBTITLE_PICK = 4202
+        private const val REQUEST_FONT_PICK = 4203
     }
 }

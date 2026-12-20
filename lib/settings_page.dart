@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'mpv.dart';
@@ -97,6 +100,147 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
   PlayerSettings get _p => MakuStore.instance.player;
   LibrarySettings get _lib => MakuStore.instance.library;
   SubtitleSettings get _s => _p.sub;
+
+  /// Distinct FontLoader family for the imported third-party font, so the
+  /// preview renders with the actual glyphs instead of the bundled MiSans.
+  String? _customPreviewFamily;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_usingCustomFont) _loadCustomPreviewFont();
+  }
+
+  bool get _usingCustomFont =>
+      _s.fontFamily != 'MiSans' &&
+      _s.customFontFamily == _s.fontFamily &&
+      _s.customFontPath != null;
+
+  Future<bool> _loadCustomPreviewFont() async {
+    final path = _s.customFontPath;
+    if (path == null || path.isEmpty || !_usingCustomFont) {
+      if (mounted) setState(() => _customPreviewFamily = null);
+      return false;
+    }
+    try {
+      final file = File(path);
+      if (!await file.exists()) {
+        if (mounted) setState(() => _customPreviewFamily = null);
+        return false;
+      }
+      final bytes = await file.readAsBytes();
+      final family = 'MakuCustomPreview${DateTime.now().microsecondsSinceEpoch}';
+      final loader = FontLoader(family)
+        ..addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
+      await loader.load();
+      if (!mounted) return false;
+      setState(() => _customPreviewFamily = family);
+      return true;
+    } catch (_) {
+      if (mounted) setState(() => _customPreviewFamily = null);
+      return false;
+    }
+  }
+
+  String get _fontLabel {
+    if (_s.fontFamily == 'MiSans') return 'MiSans（内置）';
+    return _s.customFontName ?? _s.fontFamily;
+  }
+
+  Future<void> _pickFont() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('字幕字体'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(ctx).pop('MiSans'),
+            child: Row(
+              children: [
+                Icon(
+                  _s.fontFamily == 'MiSans'
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                  size: 20,
+                ),
+                const SizedBox(width: 12),
+                const Text('MiSans（内置）'),
+              ],
+            ),
+          ),
+          if (_s.customFontFamily != null && _s.customFontFamily!.isNotEmpty)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(ctx).pop(_s.customFontFamily),
+              child: Row(
+                children: [
+                  Icon(
+                    _s.fontFamily == _s.customFontFamily
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Text(
+                      '${_s.customFontName ?? _s.customFontFamily}（第三方）',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(ctx).pop('__load__'),
+            child: const Row(
+              children: [
+                Icon(Icons.folder_open, size: 20),
+                SizedBox(width: 12),
+                Text('加载第三方字体…'),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice != '__load__') {
+      _update(() => _s.fontFamily = choice);
+      if (_usingCustomFont) await _loadCustomPreviewFont();
+      return;
+    }
+    try {
+      final info = await MakuMpv.instance.pickFontFile();
+      if (info == null || !mounted) return;
+      final family = info['family'] ?? '';
+      final path = info['path'] ?? '';
+      final name = info['name'] ?? family;
+      if (family.isEmpty || path.isEmpty) return;
+      setState(() {
+        _s.customFontFamily = family;
+        _s.customFontName = name;
+        _s.customFontPath = path;
+        _s.fontFamily = family;
+      });
+      await MakuStore.instance.saveSettings();
+      final loaded = await _loadCustomPreviewFont();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            loaded
+                ? '已加载字体：$name（$family）'
+                : '已设置字体：$name（$family），预览加载失败',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e is PlatformException ? (e.message ?? e.code) : '$e';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('加载字体失败：$msg')),
+      );
+    }
+  }
 
   void _update(VoidCallback change) {
     setState(change);
@@ -206,6 +350,14 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
     return Column(
       children: [
         ListTile(
+          title: const Text('字体'),
+          trailing: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 180),
+            child: Text(_fontLabel, overflow: TextOverflow.ellipsis),
+          ),
+          onTap: _pickFont,
+        ),
+        ListTile(
           title: const Text('字号'),
           trailing: Text('${_s.fontSize}'),
           onTap: () => _pick<int>(
@@ -273,7 +425,12 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
           value: _s.assOverride,
           onChanged: (v) => _update(() => _s.assOverride = v),
         ),
-        _SubtitlePreview(style: _s),
+        _SubtitlePreview(
+          style: _s,
+          fontFamily: _usingCustomFont && _customPreviewFamily != null
+              ? _customPreviewFamily!
+              : 'MiSans',
+        ),
       ],
     );
   }
@@ -753,14 +910,15 @@ class _PermissionsPage extends StatelessWidget {
 
 /// Rough on-screen preview of the subtitle style settings.
 class _SubtitlePreview extends StatelessWidget {
-  const _SubtitlePreview({required this.style});
+  const _SubtitlePreview({required this.style, this.fontFamily = 'MiSans'});
 
   final SubtitleSettings style;
+  final String fontFamily;
 
   @override
   Widget build(BuildContext context) {
     final base = TextStyle(
-      fontFamily: 'MiSans',
+      fontFamily: fontFamily,
       fontSize: (style.fontSize * 0.5).clamp(16.0, 44.0),
       fontWeight: style.bold ? FontWeight.w700 : FontWeight.w400,
       color: Color(style.textColor),
