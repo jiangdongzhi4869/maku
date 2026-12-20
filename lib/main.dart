@@ -530,25 +530,118 @@ class _HomePageState extends State<HomePage> {
     List<String> dirs,
     Map<String, List<VideoItem>> groups,
   ) {
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
     return ListView.separated(
       itemCount: dirs.length,
       separatorBuilder: (context, index) => const Divider(height: 1),
       itemBuilder: (context, index) {
         final dir = dirs[index];
         final items = groups[dir]!;
-        return ListTile(
-          leading: Icon(Icons.folder_outlined, color: cs.primary),
-          title: Text(_folderName(dir), maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text(
-            '${items.length} 个视频 · $dir',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          trailing: const Icon(Icons.chevron_right),
+        // Same 128x72 row layout as the video list, with a 2x2 folder cover
+        // made from the first four videos (each cell stays 16:9).
+        return InkWell(
           onTap: () => setState(() => _openFolder = dir),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                _folderThumb(context, items),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: SizedBox(
+                    height: 72,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          _folderName(dir),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w400,
+                          ),
+                        ),
+                        Text(
+                          '${items.length} 个视频 · $dir',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w400,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         );
       },
+    );
+  }
+
+  Widget _folderThumb(BuildContext context, List<VideoItem> items) {
+    const width = 128.0;
+    const height = 72.0;
+    final cs = Theme.of(context).colorScheme;
+    final thumbs = items.take(4).toList();
+    Widget cell(VideoItem? v) {
+      if (v == null) {
+        return ColoredBox(
+          color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+        );
+      }
+      return VideoThumbnail(
+        path: v.path,
+        portrait: v.height > v.width,
+        contain: true,
+        iconSize: 16,
+        strategy: _lib.thumbStrategy,
+        position: _lib.thumbPosition,
+      );
+    }
+
+    final Widget cover;
+    if (thumbs.length == 1) {
+      cover = cell(thumbs[0]);
+    } else {
+      final cells = <VideoItem?>[
+        ...thumbs,
+        for (var i = thumbs.length; i < 4; i++) null,
+      ];
+      cover = Column(
+        children: [
+          Expanded(
+            child: Row(
+              children: [
+                Expanded(child: cell(cells[0])),
+                Expanded(child: cell(cells[1])),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Row(
+              children: [
+                Expanded(child: cell(cells[2])),
+                Expanded(child: cell(cells[3])),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    return SizedBox(
+      width: width,
+      height: height,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: cover,
+      ),
     );
   }
 
