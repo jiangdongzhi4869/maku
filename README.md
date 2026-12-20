@@ -54,6 +54,23 @@ with GPL-3.0-or-later as well.
 This project would not exist without the following open-source projects. Thank you to all their
 contributors.
 
+### Reference apps — Reex / NextPlayer
+
+- **Reex** — Maku is a Flutter rewrite inspired by Reex 1.8.9, an mpv-based Android player by
+  lntls. Reex is closed-source and has no GitHub repository; its official releases live on Gitee:
+  <https://gitee.com/lntls/reex>. The player layout, horizontal-swipe seek speed, fast seek
+  ("快速定位"), the screenshot thumbnail popup, the stats menu entries and several other UI ideas
+  follow Reex's behaviour (observed from the released app). Thanks to its author.
+- **NextPlayer** — <https://github.com/anilbeesetti/nextplayer> (GPL-3.0). Some feature designs
+  were inspired by NextPlayer, such as the thumbnail generation strategies and the system
+  Picture-in-Picture permission check.
+
+Maku 是参考 **Reex 1.8.9**（lntls 开发的基于 libmpv 的安卓播放器）用 Flutter 重写的播放器，在此致谢。
+Reex 没有 GitHub 仓库、未公开源码，官方发布页在 Gitee：<https://gitee.com/lntls/reex> 。
+播放器布局、水平滑动进度跳转速度、快速定位、截图缩略图弹窗、统计菜单等交互参考了 Reex 的表现；
+部分功能思路（缩略图生成策略、画中画权限检查等）参考了
+[NextPlayer](https://github.com/anilbeesetti/nextplayer)（GPL-3.0）。
+
 ### Playback engine — libmpv AAR
 
 Source: [midasvo/libmpv-android](https://github.com/midasvo/libmpv-android) (a fork of
@@ -64,7 +81,7 @@ Source: [midasvo/libmpv-android](https://github.com/midasvo/libmpv-android) (a f
 | --- | --- | --- |
 | [mpv](https://mpv.io/) | 0.42.0 | GPL-2.0-or-later |
 | [FFmpeg](https://ffmpeg.org/) | 9.1 | GPL-3.0-or-later |
-| [libplacebo](https://code.videolan.org/videolan/libplacebo) | 7.387.0 | LGPL-2.1-or-later |
+| [libplacebo](https://github.com/haasn/libplacebo) | 7.387.0 | LGPL-2.1-or-later |
 | [libass](https://github.com/libass/libass) | 0.17.5 | ISC |
 | [Lua](https://www.lua.org/) | 5.2.4 | MIT |
 | [curl](https://curl.se/) | 8.24.0 | curl license |
@@ -76,7 +93,7 @@ Source: [midasvo/libmpv-android](https://github.com/midasvo/libmpv-android) (a f
 | [libunibreak](https://github.com/adah1972/libunibreak) | 8.0 | Zlib |
 | [dav1d](https://code.videolan.org/videolan/dav1d) | 1.5.5 | BSD-2-Clause |
 | [libxml2](https://gitlab.gnome.org/GNOME/libxml2) | 2.15.4 | MIT |
-| libc++_shared (Android NDK) | — | Apache-2.0 WITH LLVM-exception |
+| [libc++_shared (Android NDK)](https://developer.android.com/ndk) | — | Apache-2.0 WITH LLVM-exception |
 | libplayer (JNI wrapper, midasvo/libmpv-android) | — | MIT |
 
 The GPL-3.0-or-later of the AAR's `libmpv.so`/FFmpeg libraries also covers the application as a
@@ -96,9 +113,9 @@ The bundled libmpv build has no SMB support, so SMB browsing and playback use
 
 | Package | License |
 | --- | --- |
-| [Flutter](https://flutter.dev/) SDK | BSD-3-Clause |
-| [material_ui](https://pub.dev/packages/material_ui) | BSD-3-Clause |
-| [cupertino_icons](https://pub.dev/packages/cupertino_icons) | MIT |
+| [Flutter](https://github.com/flutter/flutter) SDK | BSD-3-Clause |
+| [material_ui](https://github.com/flutter/packages/tree/main/packages/material_ui) | BSD-3-Clause |
+| [cupertino_icons](https://github.com/flutter/packages/tree/main/third_party/packages/cupertino_icons) | MIT |
 
 ### Bundled font — MiSans（内置字幕字体）
 
