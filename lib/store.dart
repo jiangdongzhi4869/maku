@@ -198,6 +198,9 @@ class LibrarySettings {
   String sortKey = 'name'; // 'name' | 'recent' | 'duration' | 'size'
   bool favoritesOnly = false;
 
+  /// Group videos by their containing folder on the home page.
+  bool folderView = false;
+
   /// Also list videos inside folders marked with a `.nomedia` file (MediaStore
   /// hides those; requires a direct file system walk).
   bool showNoMedia = false;
@@ -213,6 +216,7 @@ class LibrarySettings {
         'viewMode': viewMode,
         'sortKey': sortKey,
         'favoritesOnly': favoritesOnly,
+        'folderView': folderView,
         'showNoMedia': showNoMedia,
         'thumbStrategy': thumbStrategy,
         'thumbPosition': thumbPosition,
@@ -223,6 +227,7 @@ class LibrarySettings {
     viewMode = j['viewMode'] as String? ?? viewMode;
     sortKey = j['sortKey'] as String? ?? sortKey;
     favoritesOnly = j['favoritesOnly'] as bool? ?? favoritesOnly;
+    folderView = j['folderView'] as bool? ?? folderView;
     showNoMedia = j['showNoMedia'] as bool? ?? showNoMedia;
     thumbStrategy = j['thumbStrategy'] as String? ?? thumbStrategy;
     thumbPosition = (j['thumbPosition'] as num?)?.toDouble() ?? thumbPosition;

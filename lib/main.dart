@@ -125,6 +125,9 @@ class _HomePageState extends State<HomePage> {
   String _query = '';
   final TextEditingController _searchCtrl = TextEditingController();
 
+  /// Folder currently opened while folder view is active; null = folder list.
+  String? _openFolder;
+
   LibrarySettings get _lib => MakuStore.instance.library;
 
   @override
@@ -167,6 +170,14 @@ class _HomePageState extends State<HomePage> {
 
   void _toggleViewMode() {
     setState(() => _lib.viewMode = _lib.viewMode == 'grid' ? 'list' : 'grid');
+    MakuStore.instance.saveLibrary();
+  }
+
+  void _toggleFolderView() {
+    setState(() {
+      _lib.folderView = !_lib.folderView;
+      if (!_lib.folderView) _openFolder = null;
+    });
     MakuStore.instance.saveLibrary();
   }
 
@@ -278,100 +289,120 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final filterActive = _lib.favoritesOnly || _lib.sortKey != 'name';
-    return Scaffold(
-      appBar: AppBar(
-        title: _searching
-            ? TextField(
-                controller: _searchCtrl,
-                autofocus: true,
-                style: const TextStyle(fontSize: 18),
-                decoration: const InputDecoration(
-                  hintText: '搜索视频…',
-                  border: InputBorder.none,
-                ),
-                onChanged: (v) => setState(() => _query = v),
-              )
-            : const Text('Maku'),
-        actions: _searching
-            ? [
-                IconButton(
-                  tooltip: '关闭搜索',
-                  icon: const Icon(Icons.close),
-                  onPressed: () {
-                    _searchCtrl.clear();
-                    setState(() {
-                      _searching = false;
-                      _query = '';
-                    });
-                  },
-                ),
-              ]
-            : [
-                IconButton(
-                  tooltip: '搜索',
-                  icon: const Icon(Icons.search),
-                  onPressed: () => setState(() => _searching = true),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: '排序与筛选',
-                  icon: Icon(
-                    Icons.sort,
-                    color: filterActive ? Theme.of(context).colorScheme.primary : null,
+    final inFolder = _lib.folderView && _openFolder != null;
+    return PopScope(
+      canPop: !inFolder,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && inFolder) setState(() => _openFolder = null);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: inFolder
+              ? IconButton(
+                  tooltip: '返回文件夹列表',
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: () => setState(() => _openFolder = null),
+                )
+              : null,
+          title: _searching
+              ? TextField(
+                  controller: _searchCtrl,
+                  autofocus: true,
+                  style: const TextStyle(fontSize: 18),
+                  decoration: const InputDecoration(
+                    hintText: '搜索视频…',
+                    border: InputBorder.none,
                   ),
-                  onSelected: _onMenu,
-                  itemBuilder: (ctx) => [
-                    for (final e in _kSortLabels.entries)
+                  onChanged: (v) => setState(() => _query = v),
+                )
+              : Text(inFolder ? _folderName(_openFolder!) : 'Maku'),
+          actions: _searching
+              ? [
+                  IconButton(
+                    tooltip: '关闭搜索',
+                    icon: const Icon(Icons.close),
+                    onPressed: () {
+                      _searchCtrl.clear();
+                      setState(() {
+                        _searching = false;
+                        _query = '';
+                      });
+                    },
+                  ),
+                ]
+              : [
+                  IconButton(
+                    tooltip: '搜索',
+                    icon: const Icon(Icons.search),
+                    onPressed: () => setState(() => _searching = true),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: '排序与筛选',
+                    icon: Icon(
+                      Icons.sort,
+                      color: filterActive ? Theme.of(context).colorScheme.primary : null,
+                    ),
+                    onSelected: _onMenu,
+                    itemBuilder: (ctx) => [
+                      for (final e in _kSortLabels.entries)
+                        PopupMenuItem<String>(
+                          value: e.key,
+                          child: Row(
+                            children: [
+                              Icon(
+                                _lib.sortKey == e.key
+                                    ? Icons.radio_button_checked
+                                    : Icons.radio_button_unchecked,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 12),
+                              Text(e.value),
+                            ],
+                          ),
+                        ),
+                      const PopupMenuDivider(),
                       PopupMenuItem<String>(
-                        value: e.key,
+                        value: 'fav',
                         child: Row(
                           children: [
                             Icon(
-                              _lib.sortKey == e.key
-                                  ? Icons.radio_button_checked
-                                  : Icons.radio_button_unchecked,
+                              _lib.favoritesOnly
+                                  ? Icons.check_box
+                                  : Icons.check_box_outline_blank,
                               size: 20,
                             ),
                             const SizedBox(width: 12),
-                            Text(e.value),
+                            const Text('只看收藏'),
                           ],
                         ),
                       ),
-                    const PopupMenuDivider(),
-                    PopupMenuItem<String>(
-                      value: 'fav',
-                      child: Row(
-                        children: [
-                          Icon(
-                            _lib.favoritesOnly
-                                ? Icons.check_box
-                                : Icons.check_box_outline_blank,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 12),
-                          const Text('只看收藏'),
-                        ],
+                      const PopupMenuItem<String>(
+                        value: 'refresh',
+                        child: Row(
+                          children: [
+                            Icon(Icons.refresh, size: 20),
+                            SizedBox(width: 12),
+                            Text('刷新'),
+                          ],
+                        ),
                       ),
-                    ),
-                    const PopupMenuItem<String>(
-                      value: 'refresh',
-                      child: Row(
-                        children: [
-                          Icon(Icons.refresh, size: 20),
-                          SizedBox(width: 12),
-                          Text('刷新'),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                IconButton(
-                  tooltip: _lib.viewMode == 'grid' ? '列表视图' : '网格视图',
-                  icon: Icon(_lib.viewMode == 'grid' ? Icons.view_list : Icons.grid_view),
-                  onPressed: _toggleViewMode,
-                ),
-              ],
+                    ],
+                  ),
+                  IconButton(
+                    tooltip: _lib.folderView ? '全部视频' : '文件夹视图',
+                    icon: Icon(_lib.folderView ? Icons.folder : Icons.folder_outlined),
+                    color: _lib.folderView ? Theme.of(context).colorScheme.primary : null,
+                    onPressed: _toggleFolderView,
+                  ),
+                  IconButton(
+                    tooltip: _lib.viewMode == 'grid' ? '列表视图' : '网格视图',
+                    icon: Icon(_lib.viewMode == 'grid' ? Icons.view_list : Icons.grid_view),
+                    onPressed: _toggleViewMode,
+                  ),
+                ],
+        ),
+        body: _buildBody(context),
       ),
-      body: _buildBody(context),
     );
   }
 
@@ -392,9 +423,43 @@ class _HomePageState extends State<HomePage> {
       return const Center(child: Text('No videos found'));
     }
     final visible = _visibleVideos(videos);
+    if (_lib.folderView) {
+      final openDir = _openFolder;
+      final folderExists =
+          openDir != null && videos.any((v) => _dirOf(v.path) == openDir);
+      if (openDir != null && folderExists) {
+        final folderVideos = _visibleVideos(
+          videos.where((v) => _dirOf(v.path) == openDir).toList(),
+        );
+        if (folderVideos.isEmpty) {
+          return Center(child: Text(_emptyMessage()));
+        }
+        return _lib.viewMode == 'grid'
+            ? _buildGrid(context, folderVideos, videos)
+            : _buildList(context, folderVideos, videos);
+      }
+      final groups = <String, List<VideoItem>>{};
+      for (final v in visible) {
+        groups.putIfAbsent(_dirOf(v.path), () => []).add(v);
+      }
+      if (groups.isEmpty) {
+        return Center(child: Text(_emptyMessage()));
+      }
+      final dirs = groups.keys.toList()
+        ..sort((a, b) => _compareFolders(a, b, groups));
+      final folderList = _buildFolderList(context, dirs, groups);
+      final recent = _query.trim().isEmpty ? _recentVideos(videos) : const <VideoItem>[];
+      if (recent.isEmpty) return folderList;
+      return Column(
+        children: [
+          _buildRecentSection(context, recent, videos),
+          const Divider(height: 1),
+          Expanded(child: folderList),
+        ],
+      );
+    }
     if (visible.isEmpty) {
-      final onlyFav = _lib.favoritesOnly && _query.trim().isEmpty;
-      return Center(child: Text(onlyFav ? '还没有收藏的视频' : '没有匹配的视频'));
+      return Center(child: Text(_emptyMessage()));
     }
     final content = _lib.viewMode == 'grid'
         ? _buildGrid(context, visible, videos)
@@ -407,6 +472,83 @@ class _HomePageState extends State<HomePage> {
         const Divider(height: 1),
         Expanded(child: content),
       ],
+    );
+  }
+
+  static String _dirOf(String path) {
+    final i = path.lastIndexOf('/');
+    return i < 0 ? '' : path.substring(0, i);
+  }
+
+  static String _folderName(String dir) {
+    if (dir.isEmpty) return '/';
+    final i = dir.lastIndexOf('/');
+    return i < 0 ? dir : dir.substring(i + 1);
+  }
+
+  String _emptyMessage() {
+    final onlyFav = _lib.favoritesOnly && _query.trim().isEmpty;
+    return onlyFav ? '还没有收藏的视频' : '没有匹配的视频';
+  }
+
+  int _compareFolders(String a, String b, Map<String, List<VideoItem>> groups) {
+    final la = groups[a]!;
+    final lb = groups[b]!;
+    int cmp;
+    switch (_lib.sortKey) {
+      case 'duration':
+        cmp = lb
+            .fold<int>(0, (s, v) => s + v.durationMs)
+            .compareTo(la.fold<int>(0, (s, v) => s + v.durationMs));
+      case 'size':
+        cmp = lb
+            .fold<int>(0, (s, v) => s + v.sizeBytes)
+            .compareTo(la.fold<int>(0, (s, v) => s + v.sizeBytes));
+      case 'recent':
+        final tb = lb.fold<int>(
+          0,
+          (m, v) => (MakuStore.instance.history[v.path]?.updatedAt ?? 0) > m
+              ? MakuStore.instance.history[v.path]!.updatedAt
+              : m,
+        );
+        final ta = la.fold<int>(
+          0,
+          (m, v) => (MakuStore.instance.history[v.path]?.updatedAt ?? 0) > m
+              ? MakuStore.instance.history[v.path]!.updatedAt
+              : m,
+        );
+        cmp = tb.compareTo(ta);
+      default:
+        cmp = _folderName(a).toLowerCase().compareTo(_folderName(b).toLowerCase());
+    }
+    if (cmp != 0) return cmp;
+    return a.toLowerCase().compareTo(b.toLowerCase());
+  }
+
+  Widget _buildFolderList(
+    BuildContext context,
+    List<String> dirs,
+    Map<String, List<VideoItem>> groups,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    return ListView.separated(
+      itemCount: dirs.length,
+      separatorBuilder: (context, index) => const Divider(height: 1),
+      itemBuilder: (context, index) {
+        final dir = dirs[index];
+        final items = groups[dir]!;
+        return ListTile(
+          leading: Icon(Icons.folder_outlined, color: cs.primary),
+          title: Text(_folderName(dir), maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text(
+            '${items.length} 个视频 · $dir',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => setState(() => _openFolder = dir),
+        );
+      },
     );
   }
 
