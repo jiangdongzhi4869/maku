@@ -28,13 +28,6 @@ class MakuApp extends StatelessWidget {
           brightness: Brightness.dark,
         ),
       ),
-      builder: (context, child) => ValueListenableBuilder<bool>(
-        valueListenable: playerUpsideDown,
-        builder: (context, upsideDown, _) => RotatedBox(
-          quarterTurns: upsideDown ? 2 : 0,
-          child: child ?? const SizedBox.shrink(),
-        ),
-      ),
       home: const RootShell(),
     );
   }

@@ -7,10 +7,6 @@ import 'format.dart';
 import 'mpv.dart';
 import 'store.dart';
 
-/// True while the player's "rotate 180°" mode is on: the whole app UI
-/// (video, controls, progress bar, sheets) is rendered upside down.
-final ValueNotifier<bool> playerUpsideDown = ValueNotifier<bool>(false);
-
 /// Playback page: an mpv surface (platform view), transport controls,
 /// gesture layer (tap / double tap / long press / horizontal & vertical drag),
 /// track selection, subtitle styles and a same-folder playlist.
@@ -73,9 +69,8 @@ class _PlayerPageState extends State<PlayerPage> {
   double _subDelay = 0;
   double _audioDelay = 0;
 
-  // Video transform: 180° upside-down mode (whole UI), horizontal mirror and
-  // portrait flag (hides the rotate button).
-  bool _upsideDown = false;
+  // Video transform: horizontal mirror and portrait flag (hides the rotate
+  // button for portrait videos).
   bool _mirrored = false;
   bool _videoPortrait = false;
   int _videoDw = 0;
@@ -117,7 +112,6 @@ class _PlayerPageState extends State<PlayerPage> {
     // once mpv reports the video size (screen orientation stays as-is until then).
     _orientationKnown = _current.width > 0 && _current.height > 0;
     _videoPortrait = _orientationKnown && _current.height > _current.width;
-    playerUpsideDown.value = false;
     MakuMpv.channel.setMethodCallHandler(_onMpvCall);
     MakuMpv.instance.setKeepScreenOn(true);
     MakuMpv.instance.getBrightness().then((v) {
@@ -276,11 +270,6 @@ class _PlayerPageState extends State<PlayerPage> {
     _saveState();
     _hideTimer?.cancel();
     _osdTimer?.cancel();
-    if (playerUpsideDown.value) {
-      // Reset after the current frame: notifying the app-level builder while
-      // this route is being torn down does not trigger its rebuild.
-      WidgetsBinding.instance.addPostFrameCallback((_) => playerUpsideDown.value = false);
-    }
     MakuMpv.channel.setMethodCallHandler(null);
     MakuMpv.instance.release();
     MakuMpv.instance.setKeepScreenOn(false);
@@ -388,7 +377,6 @@ class _PlayerPageState extends State<PlayerPage> {
       _externalSubPath = null;
       _subDelay = 0;
       _audioDelay = 0;
-      _upsideDown = false;
       _mirrored = false;
       _orientationKnown = _current.width > 0 && _current.height > 0;
       _videoPortrait = _orientationKnown && _current.height > _current.width;
@@ -396,7 +384,6 @@ class _PlayerPageState extends State<PlayerPage> {
       _videoDh = 0;
       _controlsVisible = true;
     });
-    playerUpsideDown.value = false;
     _applyOrientationIfNeeded();
     try {
       await MakuMpv.instance.setProperty('sub-delay', '0.00');
@@ -758,7 +745,7 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
-  // ---- video transform (rotate 180° & mirror) ----
+  // ---- video transform (screen rotation & mirror) ----
 
   /// Pushes the mirror hook shader (`glsl-shaders`) to mpv.
   ///
@@ -803,12 +790,14 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
-  /// Turns the whole player (video, controls, progress bar, sheets) 180° so the
-  /// phone can be held upside down; tapping again restores the normal direction.
-  void _toggleUpsideDown() {
-    setState(() => _upsideDown = !_upsideDown);
-    playerUpsideDown.value = _upsideDown;
-    _showOsd(_upsideDown ? '旋转 180°' : '恢复方向');
+  /// Rotates the screen to the other orientation (portrait <-> landscape),
+  /// like Next Player's rotate button. Rotating while already in portrait
+  /// goes back to landscape, so the button stays usable in both directions.
+  void _rotateScreen() {
+    final portraitUi = MediaQuery.sizeOf(context).height > MediaQuery.sizeOf(context).width;
+    _applyOrientation(!portraitUi);
+    _showOsd(portraitUi ? '横屏' : '竖屏');
+    _scheduleHide();
   }
 
   Future<void> _toggleMirror() async {
@@ -990,8 +979,9 @@ class _PlayerPageState extends State<PlayerPage> {
 
   /// Compact bottom row like Reex: previous / play-pause / next on the left,
   /// rotate on the right. Everything else lives in the top-bar "更多" menu.
-  Widget _bottomControls(bool portraitUi) {
-    final showRotate = !_videoPortrait && !portraitUi;
+  /// The rotate button is hidden only for portrait videos.
+  Widget _bottomControls() {
+    final showRotate = !_videoPortrait;
     return Row(
       children: [
         const SizedBox(width: 8),
@@ -1017,9 +1007,8 @@ class _PlayerPageState extends State<PlayerPage> {
         if (showRotate)
           _barButton(
             Icons.screen_rotation,
-            _upsideDown ? '恢复方向' : '旋转 180°',
-            _toggleUpsideDown,
-            active: _upsideDown,
+            '旋转屏幕',
+            _rotateScreen,
           )
         else
           const SizedBox(width: 8),
@@ -1041,8 +1030,7 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Future<void> _showMoreSheet() async {
-    final showRotate = !_videoPortrait &&
-        !(MediaQuery.sizeOf(context).height > MediaQuery.sizeOf(context).width);
+    final showRotate = !_videoPortrait;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1095,12 +1083,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   trailing: _mirrored ? '开' : '关',
                 ),
                 if (showRotate)
-                  item(
-                    Icons.screen_rotation,
-                    '旋转 180°',
-                    _toggleUpsideDown,
-                    trailing: _upsideDown ? '开' : '关',
-                  ),
+                  item(Icons.screen_rotation, '旋转屏幕', _rotateScreen),
                 header('其他'),
                 item(Icons.picture_in_picture_alt, '画中画', _enterPip),
               ],
@@ -1115,9 +1098,10 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
     final portraitUi = screen.height > screen.width;
-    if (_orientationKnown && portraitUi != _videoPortrait) {
-      // Wait for the activity to finish rotating before creating the video
-      // surface: resizing the platform view mid-rotation can crash.
+    if (!_started && _orientationKnown && portraitUi != _videoPortrait) {
+      // Initial entry only: wait for the activity to finish rotating before
+      // creating the video surface. After the surface exists, manual screen
+      // rotation rebuilds the UI in place without blanking it.
       return const Scaffold(backgroundColor: Colors.black, body: SizedBox.expand());
     }
     if (!_started) {
@@ -1292,7 +1276,7 @@ class _PlayerPageState extends State<PlayerPage> {
                               const SizedBox(width: 12),
                             ],
                           ),
-                          _bottomControls(portraitUi),
+                          _bottomControls(),
                         ],
                       ),
                     ),
