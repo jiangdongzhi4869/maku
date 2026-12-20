@@ -1,0 +1,185 @@
+# Maku（幕）
+
+[English](README.md) | **简体中文**
+
+基于 Flutter 的 Android Material 3 视频播放器，播放内核使用 [mpv](https://mpv.io/)（通过
+[libmpv](https://github.com/midasvo/libmpv-android) 安卓库）。Maku 是参考
+[Reex](https://gitee.com/lntls/reex) 1.8.9 用 Flutter 重写的播放器。
+
+> **状态**：早期开发中（版本 1.0.0）。  
+> 本仓库只开源代码，**不提供成品安装包**；想用请自行克隆后编译。
+
+## 功能
+
+### 视频库
+- 从 MediaStore 扫描本地视频：列表视图、网格视图、文件夹视图（2×2 文件夹封面）
+- 搜索、排序（名称 / 最近播放 / 时长 / 大小）、收藏与「只看收藏」筛选
+- 首页顶部「继续观看」横条，显示已看时长 / 总时长
+- 视频缩略图，生成策略可选：首帧 / 特定位置的帧 / 混合（智能），并可调整取帧位置（0–100%）
+- 长按视频可看完整文件名、详细信息并删除
+- 可选扫描隐藏视频（`.nomedia` 文件夹、以 `.` 开头的隐藏文件、回收站 `.trashed-*` 文件）——
+  需要授予「所有文件访问权限」
+
+### 播放
+- libmpv（mpv + FFmpeg）内核，由自定义 Kotlin 引擎（`MpvEngine`）封装
+- 视频渲染到 Flutter 纹理，旋转和画中画缩放时不重建 Surface
+- 解码方式：MediaCodec 硬解、MediaCodec 拷贝、自动选择、FFmpeg 软解
+- 画面尺寸：适应屏幕、铺满屏幕（裁剪）、拉伸、禁止缩放（原始像素）、16:9 / 4:3 / 1:1
+- 旋转 180°（真实屏幕旋转）与左右镜像（GLSL hook 着色器）
+- 倍速播放、长按倍速、上一帧 / 下一帧、同目录播放列表，播完自动下一集（无法播放的条目自动跳过）
+- 快速定位（降低精确度）：对齐关键帧，跳转更快
+
+### 手势
+| 手势 | 作用 |
+| --- | --- |
+| 单击 | 显示 / 隐藏控件 |
+| 双击（屏幕中间） | 播放 / 暂停，或快进 / 快退 ±N 秒（可设置） |
+| 水平滑动 | 进度跳转——速度与 Reex 一致（约 0.3 秒视频 / 每 dp，与视频时长无关） |
+| 左侧垂直滑动 | 调节亮度——已授权「修改系统设置」时改手机实际亮度，否则只在本应用窗口内生效 |
+| 右侧垂直滑动 | 调节系统媒体音量 |
+| 长按 | 按住时倍速快进 |
+
+每个手势都可以在「设置 → 手势」中单独关闭。
+
+### 字幕与音频
+- 自动加载同名字幕；通过系统文件选择器选择外挂字幕
+- 内置 MiSans 字幕字体，可导入第三方 TTF / OTF 字体
+- 字幕样式：字号、文字 / 边框颜色、边框粗细、阴影、粗体、覆盖 ASS 样式
+- 音轨 / 字幕轨选择，字幕与音轨延迟调节（±）
+
+### 播放器其他功能
+- 系统画中画：底部有一条主题色细进度条；叉掉画中画窗口会停止播放、保存精确进度并移除任务
+- 截图（顶栏相机按钮）：把带字幕的当前画面存为 PNG 到 `Pictures/Maku`，并在左侧滑出 Reex 风格的
+  缩略图小窗，约一秒后消失
+- mpv 统计浮层（常规 / 帧计时 / 输入缓存）
+- 播放历史记忆：进度、音量、亮度、倍速、字幕轨、音轨、字幕 / 音轨延迟可分别恢复
+
+### 截图管理
+- 设置 → 截图：最上方显示存放位置（`/storage/emulated/0/Pictures/Maku`），下方缩略图网格，
+  点按预览，长按进入多选 / 全选并删除（同时从 MediaStore 和文件夹中移除）
+
+### 网络
+- 网络页：视频直链播放（自动读取剪贴板）、IPTV 列表（M3U / TXT，支持按频道设置
+  User-Agent / Referer）、WebDAV、FTP、SMB（通过 jcifs 浏览与播放）
+- 网络源可添加 / 编辑 / 删除；源与账号信息只保存在本机
+
+### 设置
+- 分组：视频库、播放历史记忆、截图、播放器、手势、字幕、关于
+- 关于 → 隐私与权限页面，以及 MiSans 字体许可
+- 设置页顶部「未开启功能」提示横幅：有需要手动开启的权限未开启时显示「有 N 项功能未开启」
+  （读取视频、画中画、所有文件访问、修改系统设置）；点带圈感叹号弹出对话框，列出每项权限、
+  简短说明和「去开启」按钮；点 ✕ 永久不再提示
+
+## 权限说明
+- **READ_MEDIA_VIDEO**（Android 13+）/ READ_EXTERNAL_STORAGE（更早版本）：读取本地视频列表必需
+- **所有文件访问权限**（可选）：只用于扫描隐藏视频
+- **修改系统设置 / WRITE_SETTINGS**（可选）：让亮度手势能调节手机真实系统亮度
+- **画中画**（可选系统 app-op）：部分系统允许用户在系统设置里关闭
+- Android 9 及以下截图需要 WRITE_EXTERNAL_STORAGE（manifest 中限制 `maxSdkVersion=28`）；
+  Android 10 及以上通过 MediaStore 写入，无需额外权限
+
+## 隐私说明
+Maku 没有广告、统计、行为分析或崩溃上报，也没有自己的服务器；没有账号系统，不收集任何个人信息。
+所有数据只保存在本机：设置、播放历史、收藏、网络源及账号信息保存在应用私有 SharedPreferences
+（`shared_prefs/maku.xml`），缩略图在 `cacheDir/thumbnails`，外挂字幕副本在 `cacheDir/subs`，
+字体 / 着色器 / CA 证书在应用文件目录，截图在 `Pictures/Maku`。只有你播放网络链接或连接自己添加的
+网络源时才会访问网络。卸载应用会清除应用私有数据，但相册里的截图会保留，需要你自行删除。更详细的说明
+见应用内「关于 → 隐私与权限」。
+
+## 技术栈与目录结构
+- Flutter 3.50.3（Dart 3.14.3，`material_ui`）+ Kotlin；minSdk 26，compileSdk 37
+- `io.github.midasvo:libmpv:1.5.1`（libmpv AAR）、`org.codelibs:jcifs:2.1.39`（SMB）
+- `lib/`：`main.dart`（应用外壳、首页视频库、底部导航）、`player_page.dart`、
+  `settings_page.dart`、`screenshots_page.dart`、`network_page.dart`、`iptv_page.dart`、
+  `net_browser_page.dart`、`mpv.dart`（MethodChannel 桥接）、`store.dart`、`thumbnail.dart`、`format.dart`
+- `android/app/src/main/kotlin/io/github/jiangdongzhi4869/maku/`：`MainActivity.kt`（MethodChannel）、
+  `MpvEngine.kt`、`MpvViewFactory.kt`、`VideoStore.kt`、`Thumbnails.kt`、`Screenshots.kt`、
+  `SmbSupport.kt`、`FontSupport.kt`
+
+## 编译
+环境要求：
+- Flutter 3.50.3（Dart 3.14.3）
+- Android SDK：platform 37（compileSdk 37）、build-tools 37.0.0、NDK 27.0.12077973
+- JDK 17
+
+```sh
+flutter pub get
+flutter analyze
+flutter build apk --debug --target-platform android-arm64    # 或 --release
+```
+
+APK 只构建 **arm64-v8a**（`android/app/build.gradle.kts` 中的 `abiFilters`）；libmpv AAR 里的其他
+ABI 被有意排除。
+
+## 已知限制与后续计划
+- 主题美化（含播放列表降低透明度）计划中
+- 插帧功能正在单独做原型（AI 模型 + Vulkan 管线），尚未集成
+- SMB 播放尚未在真实 SMB 服务器上验证
+
+## 许可证
+本仓库的应用源码以 **GNU General Public License v3.0 或更高版本** 许可（见 [LICENSE](LICENSE)）。
+
+项目链接了 GPL-3.0-or-later 许可的 `libmpv` AAR，因此任何分发版本同样需要遵守 GPL-3.0-or-later。
+
+## 致谢与第三方依赖
+没有以下开源项目就没有这个项目，感谢所有贡献者。
+
+### 参考应用 — Reex / NextPlayer
+- **Reex** — Maku 是参考 Reex 1.8.9（lntls 开发的基于 libmpv 的安卓播放器）用 Flutter 重写的
+  播放器。Reex 没有 GitHub 仓库、未公开源码，官方发布页在 Gitee：
+  <https://gitee.com/lntls/reex> 。播放器布局、水平滑动进度跳转速度、快速定位、截图缩略图弹窗、
+  统计菜单等交互参考了 Reex 的表现（从其发布版观察）；感谢作者。
+- **NextPlayer** — <https://github.com/anilbeesetti/nextplayer>（GPL-3.0）。部分功能思路参考了
+  NextPlayer，例如缩略图生成策略、系统画中画权限检查。
+
+### 播放内核 — libmpv AAR
+来源：[midasvo/libmpv-android](https://github.com/midasvo/libmpv-android)（fork 自
+[jarnedemeulemeester/libmpv-android](https://github.com/jarnedemeulemeester/libmpv-android)，基于
+[mpv-android](https://github.com/mpv-android/mpv-android)）。
+
+| 组件 | 版本 | 许可证 |
+| --- | --- | --- |
+| [mpv](https://mpv.io/) | 0.42.0 | GPL-2.0-or-later |
+| [FFmpeg](https://ffmpeg.org/) | 9.1 | GPL-3.0-or-later |
+| [libplacebo](https://github.com/haasn/libplacebo) | 7.387.0 | LGPL-2.1-or-later |
+| [libass](https://github.com/libass/libass) | 0.17.5 | ISC |
+| [Lua](https://www.lua.org/) | 5.2.4 | MIT |
+| [curl](https://curl.se/) | 8.24.0 | curl license |
+| [Mbed TLS](https://www.trustedfirmware.org/projects/mbed-tls/) | 3.6.8 | Apache-2.0 OR GPL-2.0-or-later |
+| [FreeType](https://freetype.org/) | 2.15.0 | FTL OR GPL-2.0-or-later |
+| [fontconfig](https://www.freedesktop.org/wiki/Software/fontconfig/) | 2.18.4 | fontconfig license (MIT-style) |
+| [FriBidi](https://github.com/fribidi/fribidi) | 1.0.18 | LGPL-2.1-or-later |
+| [HarfBuzz](https://github.com/harfbuzz/harfbuzz) | 15.2.0 | MIT-Modern-Variant |
+| [libunibreak](https://github.com/adah1972/libunibreak) | 8.0 | Zlib |
+| [dav1d](https://code.videolan.org/videolan/dav1d) | 1.5.5 | BSD-2-Clause |
+| [libxml2](https://gitlab.gnome.org/GNOME/libxml2) | 2.15.4 | MIT |
+| [libc++_shared（Android NDK）](https://developer.android.com/ndk) | — | Apache-2.0 WITH LLVM-exception |
+| libplayer（JNI 封装，midasvo/libmpv-android） | — | MIT |
+
+AAR 中 `libmpv.so` / FFmpeg 的 GPL-3.0-or-later 许可同样覆盖整个应用的分发。
+
+### SMB 客户端 — jcifs
+内置 libmpv 构建不带 SMB 支持，因此 SMB 浏览与播放使用
+[codelibs/jcifs](https://github.com/codelibs/jcifs)（jCIFS，fork 自
+[jcifs-ng](https://github.com/AgNO3/jcifs-ng)），从 Maven Central 引入
+`org.codelibs:jcifs:2.1.39`。
+
+| 库 | 版本 | 许可证 |
+| --- | --- | --- |
+| [org.codelibs:jcifs](https://github.com/codelibs/jcifs)（jCIFS） | 2.1.39 | LGPL-2.1 |
+
+### Flutter 包
+| 包 | 许可证 |
+| --- | --- |
+| [Flutter](https://github.com/flutter/flutter) SDK | BSD-3-Clause |
+| [material_ui](https://github.com/flutter/packages/tree/main/packages/material_ui) | BSD-3-Clause |
+| [cupertino_icons](https://github.com/flutter/packages/tree/main/third_party/packages/cupertino_icons) | MIT |
+
+### 内置字体 — MiSans（内置字幕字体）
+`assets/fonts/MiSans-Regular.ttf` 与 `assets/fonts/MiSans-Bold.ttf` 作为字幕字体打包在内。
+**MiSans 字体由小米科技有限责任公司（Xiaomi Inc.）提供**，依据
+[《MiSans 字体知识产权许可协议》](https://hyperos.mi.com/font/download) 免费使用。字体文件未经修改，
+仅用于本应用内显示，不单独售卖或分发。协议全文（官方 PDF）保存在本仓库
+[`assets/licenses/MiSans_LICENSE.pdf`](assets/licenses/MiSans_LICENSE.pdf)，也可从上方官方页面获取。
+
+MiSans 字体版权声明：Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.
