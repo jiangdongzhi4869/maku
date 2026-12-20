@@ -62,32 +62,303 @@ enum _SettingsGroup {
   final String summary;
 }
 
-class SettingsPage extends StatelessWidget {
+/// A permission / feature that has to be enabled manually (checked through
+/// the native `permissionStatus` channel call).
+class _PendingFeature {
+  const _PendingFeature(this.key, this.icon, this.title, this.desc);
+
+  final String key;
+  final IconData icon;
+  final String title;
+  final String desc;
+}
+
+const List<_PendingFeature> _kPendingFeatures = [
+  _PendingFeature(
+    'video',
+    Icons.video_library_outlined,
+    '读取视频权限',
+    '扫描并显示手机里的视频；未开启时首页看不到本地视频',
+  ),
+  _PendingFeature(
+    'pip',
+    Icons.picture_in_picture_alt,
+    '画中画权限',
+    '播放时把视频缩到桌面小窗里继续播放',
+  ),
+  _PendingFeature(
+    'allFiles',
+    Icons.folder_open_outlined,
+    '所有文件访问权限',
+    '「显示隐藏视频」需要它来扫描 .nomedia 文件夹和以 . 开头的隐藏文件',
+  ),
+  _PendingFeature(
+    'writeSettings',
+    Icons.brightness_medium_outlined,
+    '修改系统设置权限',
+    '播放时滑动调节手机实际亮度；未开启时亮度只在本应用窗口内生效',
+  ),
+];
+
+class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
   @override
+  State<SettingsPage> createState() => SettingsPageState();
+}
+
+class SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver {
+  Map<String, bool>? _status;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    refreshPermissions();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) refreshPermissions();
+  }
+
+  /// Re-reads which manual permissions / features are still disabled.
+  Future<void> refreshPermissions() async {
+    try {
+      final s = await MakuMpv.instance.permissionStatus();
+      if (mounted) setState(() => _status = s);
+    } catch (_) {}
+  }
+
+  List<_PendingFeature> get _missingFeatures => [
+        for (final f in _kPendingFeatures)
+          if (_status?[f.key] == false) f,
+      ];
+
+  Future<void> _dismissBanner() async {
+    MakuStore.instance.featureBannerDismissed = true;
+    setState(() {});
+    await MakuStore.instance.saveFeatureBannerDismissed();
+  }
+
+  Future<void> _showPendingDialog() async {
+    final missing = _missingFeatures;
+    if (missing.isEmpty) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _PendingFeaturesDialog(initial: missing),
+    );
+    if (mounted) refreshPermissions();
+  }
+
+  Widget _buildBanner(BuildContext context, List<_PendingFeature> missing) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+      child: Material(
+        color: cs.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 2, 2, 2),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '有 ${missing.length} 项功能未开启',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+                ),
+              ),
+              IconButton(
+                tooltip: '查看未开启的功能',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.error_outline, color: cs.primary, size: 22),
+                onPressed: _showPendingDialog,
+              ),
+              IconButton(
+                tooltip: '不再提示',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.close, color: cs.onSurfaceVariant, size: 20),
+                onPressed: _dismissBanner,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _groupTile(BuildContext context, _SettingsGroup group) {
+    return ListTile(
+      title: Text(group.title),
+      subtitle: Text(group.summary),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => group == _SettingsGroup.screenshot
+              ? const ScreenshotsPage()
+              : _SettingsGroupPage(group: group),
+        ),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final missing = _missingFeatures;
+    final showBanner =
+        _status != null && !MakuStore.instance.featureBannerDismissed && missing.isNotEmpty;
+    final children = <Widget>[];
+    if (showBanner) {
+      children.add(_buildBanner(context, missing));
+      children.add(const Divider(height: 1));
+    }
+    for (var i = 0; i < _SettingsGroup.values.length; i++) {
+      if (i > 0) children.add(const Divider(height: 1));
+      children.add(_groupTile(context, _SettingsGroup.values[i]));
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
-      body: ListView.separated(
-        itemCount: _SettingsGroup.values.length,
-        separatorBuilder: (context, index) => const Divider(height: 1),
-        itemBuilder: (context, index) {
-          final group = _SettingsGroup.values[index];
-          return ListTile(
-            title: Text(group.title),
-            subtitle: Text(group.summary),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => group == _SettingsGroup.screenshot
-                    ? const ScreenshotsPage()
-                    : _SettingsGroupPage(group: group),
+      body: ListView(children: children),
+    );
+  }
+}
+
+/// Dialog opened from the exclamation mark of the settings banner: lists the
+/// manual permissions that are still off, each with a "去开启" button, and
+/// updates itself after returning from the system screen.
+class _PendingFeaturesDialog extends StatefulWidget {
+  const _PendingFeaturesDialog({required this.initial});
+
+  final List<_PendingFeature> initial;
+
+  @override
+  State<_PendingFeaturesDialog> createState() => _PendingFeaturesDialogState();
+}
+
+class _PendingFeaturesDialogState extends State<_PendingFeaturesDialog>
+    with WidgetsBindingObserver {
+  late List<_PendingFeature> _items = widget.initial;
+  String? _busyKey;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final s = await MakuMpv.instance.permissionStatus();
+      if (!mounted) return;
+      setState(() {
+        _items = [
+          for (final f in _kPendingFeatures)
+            if (s[f.key] == false) f,
+        ];
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _open(_PendingFeature item) async {
+    if (_busyKey != null) return;
+    setState(() => _busyKey = item.key);
+    try {
+      await MakuMpv.instance.openPermissionSetting(item.key);
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _busyKey = null);
+    await _refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return AlertDialog(
+      title: const Text('需要手动开启的功能'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: _items.isEmpty
+            ? Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  '需要的权限都已开启',
+                  style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              )
+            : SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final item in _items)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Row(
+                          children: [
+                            Icon(item.icon, color: cs.primary, size: 22),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.title,
+                                    style: theme.textTheme.bodyLarge
+                                        ?.copyWith(fontWeight: FontWeight.w600),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    item.desc,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: cs.onSurfaceVariant,
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton.tonal(
+                              onPressed: _busyKey == null ? () => _open(item) : null,
+                              style: FilledButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                              ),
+                              child: const Text('去开启'),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-          );
-        },
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+      ],
     );
   }
 }

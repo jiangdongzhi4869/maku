@@ -230,6 +230,19 @@ class MakuMpv {
   /// Opens the system screen where the user can allow modifying system settings.
   Future<void> requestWriteSettings() => channel.invokeMethod<void>('requestWriteSettings');
 
+  /// Status of the permissions/features the user may need to enable manually:
+  /// `video`, `pip`, `allFiles`, `writeSettings`.
+  Future<Map<String, bool>> permissionStatus() async {
+    final raw = await channel.invokeMethod<Map<Object?, Object?>>('permissionStatus');
+    if (raw == null) return const {};
+    return {for (final e in raw.entries) '${e.key}': e.value == true};
+  }
+
+  /// Opens the system screen where [which] (`video` | `pip` | `allFiles` |
+  /// `writeSettings`) can be enabled.
+  Future<void> openPermissionSetting(String which) =>
+      channel.invokeMethod<void>('openPermissionSetting', {'which': which});
+
   static Map<String, int> _intMap(Object? raw) {
     if (raw is Map) {
       return {

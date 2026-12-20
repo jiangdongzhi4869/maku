@@ -311,6 +311,9 @@ class MakuStore {
   final Map<String, HistoryEntry> history = {};
   final List<NetworkSource> networkSources = [];
 
+  /// Whether the user closed the "有 N 项功能未开启" banner on the Settings page.
+  bool featureBannerDismissed = false;
+
   bool _loaded = false;
 
   Future<void> load() async {
@@ -357,7 +360,20 @@ class MakuStore {
         }
       }
     } catch (_) {}
+    try {
+      featureBannerDismissed =
+          await MakuMpv.instance.storageGet('featureBannerDismissed') == '1';
+    } catch (_) {}
     _loaded = true;
+  }
+
+  Future<void> saveFeatureBannerDismissed() async {
+    try {
+      await MakuMpv.instance.storageSet(
+        'featureBannerDismissed',
+        featureBannerDismissed ? '1' : '0',
+      );
+    } catch (_) {}
   }
 
   Future<void> saveNetwork() async {

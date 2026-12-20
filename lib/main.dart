@@ -44,6 +44,7 @@ class RootShell extends StatefulWidget {
 class _RootShellState extends State<RootShell> {
   int _tab = 0;
   final GlobalKey<_HomePageState> _homeKey = GlobalKey<_HomePageState>();
+  final GlobalKey<SettingsPageState> _settingsKey = GlobalKey<SettingsPageState>();
 
   void _selectTab(int i) {
     setState(() => _tab = i);
@@ -51,6 +52,9 @@ class _RootShellState extends State<RootShell> {
       // Re-scan the library when returning to Home (e.g. after toggling the
       // .nomedia scan setting in Settings).
       _homeKey.currentState?._refresh();
+    } else if (i == 2) {
+      // Re-check which manual permissions are still missing.
+      _settingsKey.currentState?.refreshPermissions();
     }
   }
 
@@ -67,7 +71,7 @@ class _RootShellState extends State<RootShell> {
           children: [
             HomePage(key: _homeKey),
             const NetworkPage(),
-            const SettingsPage(),
+            SettingsPage(key: _settingsKey),
           ],
         ),
         bottomNavigationBar: NavigationBar(

@@ -1,6 +1,7 @@
 package io.github.jiangdongzhi4869.maku
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
@@ -211,6 +212,20 @@ class MainActivity : FlutterActivity() {
                     requestWriteSettings()
                     result.success(null)
                 }
+                "permissionStatus" -> {
+                    val status = mapOf(
+                        "video" to hasVideoPermission(),
+                        "pip" to hasPipPermission(),
+                        "allFiles" to hasAllFilesAccess(),
+                        "writeSettings" to Settings.System.canWrite(this),
+                    )
+                    android.util.Log.i("maku", "permissionStatus $status")
+                    result.success(status)
+                }
+                "openPermissionSetting" -> openPermissionSetting(
+                    call.argument<String>("which") ?: "",
+                    result,
+                )
                 "getVolume" -> {
                     result.success(volumeState())
                 }
@@ -383,6 +398,10 @@ class MainActivity : FlutterActivity() {
                     mainHandler.post { result?.error("list_videos_error", e.message ?: "$e", null) }
                 }
             }.start()
+        } else if (requestCode == REQUEST_BANNER_VIDEO_PERMISSION) {
+            val result = pendingBannerPermResult
+            pendingBannerPermResult = null
+            result?.success(null)
         }
     }
 
@@ -719,6 +738,100 @@ class MainActivity : FlutterActivity() {
                 startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS))
             } catch (_: Exception) {
             }
+        }
+    }
+
+    private fun hasVideoPermission(): Boolean =
+        checkSelfPermission(videoPermission()) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasAllFilesAccess(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            true
+        }
+
+    /** Picture-in-picture app-op (allowed by default; some ROMs let users switch it off). */
+    private fun hasPipPermission(): Boolean {
+        return try {
+            val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+            @Suppress("DEPRECATION")
+            val mode = appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
+                android.os.Process.myUid(),
+                packageName,
+            )
+            mode == AppOpsManager.MODE_ALLOWED || mode == AppOpsManager.MODE_DEFAULT
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private var pendingBannerPermResult: MethodChannel.Result? = null
+
+    /** "去开启" buttons of the pending-permissions dialog on the Settings page. */
+    private fun openPermissionSetting(which: String, result: MethodChannel.Result) {
+        when (which) {
+            "video" -> {
+                if (hasVideoPermission()) {
+                    result.success(null)
+                    return
+                }
+                if (shouldShowRequestPermissionRationale(videoPermission())) {
+                    pendingBannerPermResult = result
+                    requestPermissions(arrayOf(videoPermission()), REQUEST_BANNER_VIDEO_PERMISSION)
+                } else {
+                    // Permanently denied (or never asked): system app settings page.
+                    openAppDetailsSettings()
+                    result.success(null)
+                }
+            }
+            "allFiles" -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    try {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:$packageName"),
+                            )
+                        )
+                    } catch (_: Exception) {
+                        try {
+                            startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+                result.success(null)
+            }
+            "writeSettings" -> {
+                requestWriteSettings()
+                result.success(null)
+            }
+            "pip" -> {
+                try {
+                    // Framework action (not in the public SDK): per-app PiP switch.
+                    startActivity(
+                        Intent(
+                            "android.settings.PICTURE_IN_PICTURE_SETTINGS",
+                            Uri.parse("package:$packageName"),
+                        )
+                    )
+                } catch (_: Exception) {
+                    openAppDetailsSettings()
+                }
+                result.success(null)
+            }
+            else -> result.success(null)
+        }
+    }
+
+    private fun openAppDetailsSettings() {
+        try {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+            )
+        } catch (_: Exception) {
         }
     }
 
@@ -1164,6 +1277,7 @@ class MainActivity : FlutterActivity() {
         private const val REQUEST_VIDEO_PERMISSION = 4201
         private const val REQUEST_SUBTITLE_PICK = 4202
         private const val REQUEST_FONT_PICK = 4203
+        private const val REQUEST_BANNER_VIDEO_PERMISSION = 4204
         private const val ACTION_PIP_CLOSE = "io.github.jiangdongzhi4869.maku.action.PIP_CLOSE"
     }
 }
