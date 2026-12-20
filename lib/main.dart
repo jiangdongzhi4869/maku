@@ -537,26 +537,26 @@ class _HomePageState extends State<HomePage> {
       itemBuilder: (context, index) {
         final dir = dirs[index];
         final items = groups[dir]!;
-        // Same 128x72 row layout as the video list, with a 2x2 folder cover
-        // made from the first four videos (each cell stays 16:9).
+        // 84x47.25 folder cover (Reex size) made from the first four videos
+        // (2x2, each cell stays 16:9).
         return InkWell(
           onTap: () => setState(() => _openFolder = dir),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Row(
               children: [
                 _folderThumb(context, items),
                 const SizedBox(width: 16),
                 Expanded(
                   child: SizedBox(
-                    height: 72,
+                    height: 47.25,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
                           _folderName(dir),
-                          maxLines: 2,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodyLarge?.copyWith(
                             fontSize: 15,
@@ -586,8 +586,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _folderThumb(BuildContext context, List<VideoItem> items) {
-    const width = 128.0;
-    const height = 72.0;
+    const width = 84.0;
+    const height = 47.25;
     final cs = Theme.of(context).colorScheme;
     final thumbs = items.take(4).toList();
     Widget cell(VideoItem? v) {
