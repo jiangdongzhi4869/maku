@@ -174,11 +174,7 @@ class MpvEngine(private val context: Context) {
         return dir
     }
 
-    fun attachSurface(s: Surface, width: Int = 0, height: Int = 0) {
-        if (width > 0 && height > 0) {
-            surfaceWidth = width
-            surfaceHeight = height
-        }
+    fun attachSurface(s: Surface) {
         surface = s
         val lib = mpv ?: return
         lib.attachSurface(s)
@@ -209,23 +205,6 @@ class MpvEngine(private val context: Context) {
         } catch (_: Exception) {
         }
         surface = null
-    }
-
-    /**
-     * Detaches only when [target] is still the attached surface, so a late
-     * surfaceDestroyed callback from the PiP overlay cannot detach the Flutter
-     * texture surface that has already replaced it.
-     */
-    fun detachSurfaceIfCurrent(target: Surface) {
-        if (surface !== target) return
-        detachSurface()
-    }
-
-    /** Reads a double property from mpv; null when mpv is not ready / unavailable. */
-    fun getDoubleProperty(name: String): Double? = try {
-        mpv?.getPropertyDouble(name)
-    } catch (_: Exception) {
-        null
     }
 
     fun load(path: String, userAgent: String = "", referrer: String = "") {
