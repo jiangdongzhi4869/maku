@@ -4,7 +4,7 @@
 
 A Material 3 video player for Android, built with Flutter and powered by [mpv](https://mpv.io/) through
 the [libmpv](https://github.com/midasvo/libmpv-android) Android library. Maku is a Flutter rewrite
-inspired by [Reex](https://gitee.com/lntls/reex) 1.8.9.
+inspired by [Reex](https://gitee.com/lntls/reex) 1.8.9. Requires **Android 15 (API 35) or later**.
 
 > **Status**: early development (version 1.0.0).  
 > This repository is source-only. No compiled APK / binary release is provided.  
@@ -78,13 +78,12 @@ Each gesture can be disabled in Settings → Gestures.
   button; ✕ dismisses the banner permanently
 
 ## Permissions
-- **READ_MEDIA_VIDEO** (Android 13+) / READ_EXTERNAL_STORAGE (older): required to list local videos
+- **READ_MEDIA_VIDEO**: required to list local videos
 - **All files access** (optional): needed only by the hidden-video scan
 - **Modify system settings / WRITE_SETTINGS** (optional): lets the brightness gesture change the
   real system brightness
 - **Picture-in-picture** (optional system app-op): can be switched off by the user on some ROMs
-- WRITE_EXTERNAL_STORAGE is declared with `maxSdkVersion=28` for screenshots on Android 9 and below;
-  on Android 10+ screenshots are written through MediaStore without extra permissions
+- Screenshots are written through MediaStore; no storage permission is needed on Android 15+
 
 ## Privacy
 Maku has no ads, analytics, tracking or crash reporting and no server of its own. It has no account
@@ -96,7 +95,7 @@ connect to a source you configured. Uninstalling the app removes app-private dat
 screenshots remain until you delete them. See About → Privacy & permissions inside the app for details.
 
 ## Tech stack & project layout
-- Flutter 3.50.3 (Dart 3.14.3, `material_ui`) + Kotlin; minSdk 26, compileSdk 37
+- Flutter 3.50.3 (Dart 3.14.3, `material_ui`) + Kotlin; minSdk 35 (Android 15), targetSdk 37, compileSdk 37
 - `io.github.midasvo:libmpv:1.5.1` (libmpv AAR), `org.codelibs:jcifs:2.1.39` (SMB)
 - `lib/`: `main.dart` (app shell, home library, bottom navigation), `player_page.dart`,
   `settings_page.dart`, `screenshots_page.dart`, `network_page.dart`, `iptv_page.dart`,
@@ -108,7 +107,7 @@ screenshots remain until you delete them. See About → Privacy & permissions in
 ## Build
 Requirements:
 - Flutter 3.50.3 (Dart 3.14.3)
-- Android SDK: platform 37 (compileSdk 37), build-tools 37.0.0, NDK 27.0.12077973
+- Android SDK: platform 37 (compileSdk 37, targetSdk 37, minSdk 35 / Android 15), build-tools 37.0.0, NDK 27.0.12077973
 - JDK 17
 
 ```sh

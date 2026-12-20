@@ -4,7 +4,7 @@
 
 基于 Flutter 的 Android Material 3 视频播放器，播放内核使用 [mpv](https://mpv.io/)（通过
 [libmpv](https://github.com/midasvo/libmpv-android) 安卓库）。Maku 是参考
-[Reex](https://gitee.com/lntls/reex) 1.8.9 用 Flutter 重写的播放器。
+[Reex](https://gitee.com/lntls/reex) 1.8.9 用 Flutter 重写的播放器。仅支持 **Android 15（API 35）及以上**。
 
 > **状态**：早期开发中（版本 1.0.0）。  
 > 本仓库只开源代码，**不提供成品安装包**；想用请自行克隆后编译。
@@ -71,12 +71,11 @@
   简短说明和「去开启」按钮；点 ✕ 永久不再提示
 
 ## 权限说明
-- **READ_MEDIA_VIDEO**（Android 13+）/ READ_EXTERNAL_STORAGE（更早版本）：读取本地视频列表必需
+- **READ_MEDIA_VIDEO**：读取本地视频列表必需
 - **所有文件访问权限**（可选）：只用于扫描隐藏视频
 - **修改系统设置 / WRITE_SETTINGS**（可选）：让亮度手势能调节手机真实系统亮度
 - **画中画**（可选系统 app-op）：部分系统允许用户在系统设置里关闭
-- Android 9 及以下截图需要 WRITE_EXTERNAL_STORAGE（manifest 中限制 `maxSdkVersion=28`）；
-  Android 10 及以上通过 MediaStore 写入，无需额外权限
+- 截图通过 MediaStore 写入，Android 15+ 无需存储权限
 
 ## 隐私说明
 Maku 没有广告、统计、行为分析或崩溃上报，也没有自己的服务器；没有账号系统，不收集任何个人信息。
@@ -87,7 +86,7 @@ Maku 没有广告、统计、行为分析或崩溃上报，也没有自己的服
 见应用内「关于 → 隐私与权限」。
 
 ## 技术栈与目录结构
-- Flutter 3.50.3（Dart 3.14.3，`material_ui`）+ Kotlin；minSdk 26，compileSdk 37
+- Flutter 3.50.3（Dart 3.14.3，`material_ui`）+ Kotlin；minSdk 35（Android 15），targetSdk 37，compileSdk 37
 - `io.github.midasvo:libmpv:1.5.1`（libmpv AAR）、`org.codelibs:jcifs:2.1.39`（SMB）
 - `lib/`：`main.dart`（应用外壳、首页视频库、底部导航）、`player_page.dart`、
   `settings_page.dart`、`screenshots_page.dart`、`network_page.dart`、`iptv_page.dart`、
@@ -99,7 +98,7 @@ Maku 没有广告、统计、行为分析或崩溃上报，也没有自己的服
 ## 编译
 环境要求：
 - Flutter 3.50.3（Dart 3.14.3）
-- Android SDK：platform 37（compileSdk 37）、build-tools 37.0.0、NDK 27.0.12077973
+- Android SDK：platform 37（compileSdk 37、targetSdk 37、minSdk 35 / Android 15）、build-tools 37.0.0、NDK 27.0.12077973
 - JDK 17
 
 ```sh

@@ -1051,17 +1051,12 @@ class _PermissionsPage extends StatelessWidget {
     (
       Icons.video_library_outlined,
       '读取视频（READ_MEDIA_VIDEO）',
-      '用于扫描并列出本机存储中的视频文件。首次进入首页时申请；Android 12 及以下系统对应的权限名为 READ_EXTERNAL_STORAGE。拒绝后无法显示本地视频，可随时在系统设置中重新授权。',
+      '用于扫描并列出本机存储中的视频文件。首次进入首页时申请；拒绝后无法显示本地视频，可随时在系统设置中重新授权。',
     ),
     (
       Icons.folder_open_outlined,
       '所有文件访问权限',
       '对应系统权限 MANAGE_EXTERNAL_STORAGE。仅在你打开「显示隐藏视频（.nomedia 目录、隐藏文件）」开关时才会跳转申请：系统默认不会把带 .nomedia 的文件夹、以 . 开头的隐藏文件（例如回收站里的 .trashed-… 视频）列给应用，需要该权限直接遍历存储才能找到它们。不打开该开关则不会申请。',
-    ),
-    (
-      Icons.photo_camera_outlined,
-      '写入外部存储（仅 Android 9 及以下）',
-      '对应系统权限 WRITE_EXTERNAL_STORAGE。用于把播放器截图保存到相册的 Pictures/Maku 目录；Android 10 及以上通过系统媒体库保存，无需该权限。',
     ),
     (
       Icons.lan_outlined,
