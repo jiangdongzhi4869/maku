@@ -52,6 +52,8 @@ class _PlayerPageState extends State<PlayerPage> {
   // Controls & OSD.
   bool _controlsVisible = true;
   bool _inPip = false;
+  // Last whole second persisted while in PiP (saves roughly once per second).
+  int _lastPipSaveSecond = -1;
   Timer? _hideTimer;
   String? _osd;
   Timer? _osdTimer;
@@ -305,6 +307,15 @@ class _PlayerPageState extends State<PlayerPage> {
               if (value is num) _speed = value.toDouble();
           }
         });
+        if (name == 'time-pos' && _inPip && _fileLoaded && _duration > 0) {
+          // Keep the saved position fresh while in PiP so closing the PiP
+          // window with X loses at most about a second.
+          final sec = _position.floor();
+          if (sec != _lastPipSaveSecond) {
+            _lastPipSaveSecond = sec;
+            _saveState();
+          }
+        }
       case 'fileLoaded':
         _failedIndices.clear();
         setState(() {
@@ -327,6 +338,7 @@ class _PlayerPageState extends State<PlayerPage> {
         final inPip = args?['inPip'] == true;
         _hideTimer?.cancel();
         _osdTimer?.cancel();
+        _lastPipSaveSecond = -1;
         setState(() {
           _inPip = inPip;
           if (inPip) {
@@ -338,6 +350,10 @@ class _PlayerPageState extends State<PlayerPage> {
           }
         });
         if (!inPip) _scheduleHide();
+      case 'pipCloseRequested':
+        // The system PiP close (X) button was tapped: persist the exact
+        // playback position before native stops playback.
+        _saveState();
     }
   }
 
@@ -1261,6 +1277,9 @@ class _PlayerPageState extends State<PlayerPage> {
     _onLayoutSize(screen, MediaQuery.devicePixelRatioOf(context));
     final max = _duration > 0 ? _duration : 1.0;
     final shownPos = _dragSeeking ? _dragValue : _position.clamp(0.0, max);
+    // Thin read-only progress line in the system PiP window, styled like the
+    // watched-progress line under the home thumbnails (theme colour, no track).
+    final pipProgress = _duration > 0 ? (_position / _duration).clamp(0.0, 1.0) : 0.0;
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
@@ -1297,6 +1316,22 @@ class _PlayerPageState extends State<PlayerPage> {
                     File(_coverPath!),
                     fit: BoxFit.contain,
                     gaplessPlayback: true,
+                  ),
+                ),
+              ),
+            ),
+          if (_inPip)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                child: SizedBox(
+                  height: 3.5,
+                  child: FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: pipProgress,
+                    child: ColoredBox(color: Theme.of(context).colorScheme.primary),
                   ),
                 ),
               ),

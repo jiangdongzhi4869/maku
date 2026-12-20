@@ -1,14 +1,19 @@
 package io.github.jiangdongzhi4869.maku
 
 import android.Manifest
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.drawable.Icon
 import android.hardware.display.DisplayManager
 import android.media.AudioManager
 import android.media.MediaScannerConnection
@@ -63,6 +68,25 @@ class MainActivity : FlutterActivity() {
     private var textureRegistry: TextureRegistry? = null
     private var videoTextureEntry: TextureRegistry.SurfaceTextureEntry? = null
     private var videoTextureSurface: Surface? = null
+
+    // System PiP state: whether the activity is currently in PiP, and whether
+    // the user closed the PiP window with its X button.
+    private var pipActive = false
+    private var pipCloseHandling = false
+    private var pipPlaybackStopped = false
+    private var pipCloseReceiverRegistered = false
+    private var activityResumed = false
+    private var pipExitCheckPending = false
+    private val pipCloseReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == ACTION_PIP_CLOSE) handlePipCloseRequest()
+        }
+    }
+    private val pipCloseFinishTask = Runnable {
+        stopPlaybackForPipClose()
+        finishFromPip()
+    }
+    private val pipExitCheckTask = Runnable { checkPipExitWithoutResume() }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -753,13 +777,145 @@ class MainActivity : FlutterActivity() {
             val h = if (height > 0) height else 9
             // Android only accepts aspect ratios roughly within 0.42 .. 2.39.
             val ratio = (w.toDouble() / h.toDouble()).coerceIn(0.42, 2.39)
-            val params = PictureInPictureParams.Builder()
+            val builder = PictureInPictureParams.Builder()
                 .setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
-                .build()
-            result.success(enterPictureInPictureMode(params))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // Custom close action so tapping X goes through us: Flutter can
+                // save the exact playback position before playback stops.
+                try {
+                    val closeAction = RemoteAction(
+                        Icon.createWithResource(this, R.drawable.ic_pip_close),
+                        "关闭",
+                        "关闭画中画",
+                        pipClosePendingIntent(),
+                    )
+                    builder.setCloseAction(closeAction)
+                } catch (e: Exception) {
+                    android.util.Log.i("maku", "setCloseAction failed: $e")
+                }
+            }
+            result.success(enterPictureInPictureMode(builder.build()))
         } catch (e: Exception) {
             result.error("pip_failed", e.message, null)
         }
+    }
+
+    private fun pipClosePendingIntent(): PendingIntent {
+        val intent = Intent(ACTION_PIP_CLOSE).setPackage(packageName)
+        return PendingIntent.getBroadcast(
+            this,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun registerPipCloseReceiver() {
+        if (pipCloseReceiverRegistered) return
+        try {
+            val filter = IntentFilter(ACTION_PIP_CLOSE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // The PiP close action is sent by SystemUI through our
+                // PendingIntent, so the receiver must accept that broadcast.
+                registerReceiver(pipCloseReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                registerReceiver(pipCloseReceiver, filter)
+            }
+            pipCloseReceiverRegistered = true
+        } catch (e: Exception) {
+            android.util.Log.i("maku", "registerPipCloseReceiver failed: $e")
+        }
+    }
+
+    /**
+     * The PiP close (X) button was tapped: let Flutter persist the current
+     * playback position, then stop playback and close the PiP task.
+     */
+    private fun handlePipCloseRequest() {
+        if (pipCloseHandling) return
+        pipCloseHandling = true
+        android.util.Log.i("maku", "PiP close requested")
+        try {
+            channel?.invokeMethod("pipCloseRequested", null)
+        } catch (e: Exception) {
+            android.util.Log.i("maku", "pipCloseRequested invoke failed: $e")
+        }
+        // Give Dart a moment to write the playback history before we finish.
+        mainHandler.removeCallbacks(pipCloseFinishTask)
+        mainHandler.postDelayed(pipCloseFinishTask, 300)
+    }
+
+    /**
+     * Fallback for ROMs (like HyperOS here) where the PiP close button exits
+     * PiP mode without sending our close action: if the activity left PiP and
+     * did not come back to the foreground, it was closed from the PiP window.
+     */
+    private fun checkPipExitWithoutResume() {
+        if (!pipExitCheckPending) return
+        pipExitCheckPending = false
+        if (activityResumed || pipCloseHandling) return
+        android.util.Log.i("maku", "PiP closed without returning to foreground")
+        handlePipCloseRequest()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        activityResumed = true
+        pipExitCheckPending = false
+        mainHandler.removeCallbacks(pipExitCheckTask)
+    }
+
+    override fun onPause() {
+        activityResumed = false
+        super.onPause()
+    }
+
+    /** Stops mpv / releases the video texture / restores brightness after a PiP close. */
+    private fun stopPlaybackForPipClose() {
+        if (pipPlaybackStopped) return
+        pipPlaybackStopped = true
+        android.util.Log.i("maku", "stopping playback after PiP close")
+        try {
+            mpvEngine?.release()
+        } catch (_: Exception) {
+        }
+        releaseVideoTexture()
+        try {
+            resetBrightness()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun finishFromPip() {
+        try {
+            // Remove the PiP task without bringing the app back to the foreground.
+            finishAndRemoveTask()
+        } catch (e: Exception) {
+            android.util.Log.i("maku", "finishFromPip failed: $e")
+        }
+    }
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        registerPipCloseReceiver()
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(pipCloseFinishTask)
+        mainHandler.removeCallbacks(pipExitCheckTask)
+        if (pipCloseHandling || (pipActive && isFinishing)) {
+            // PiP was dismissed without our close action (older Android, swipe
+            // away, ...): make sure playback stops as well.
+            stopPlaybackForPipClose()
+        }
+        if (pipCloseReceiverRegistered) {
+            try {
+                unregisterReceiver(pipCloseReceiver)
+            } catch (_: Exception) {
+            }
+            pipCloseReceiverRegistered = false
+        }
+        super.onDestroy()
     }
 
     // ---- texture based video surface (for PiP / rotation stability) ----
@@ -915,8 +1071,19 @@ class MainActivity : FlutterActivity() {
         newConfig: Configuration,
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        pipActive = isInPictureInPictureMode
+        android.util.Log.i("maku", "onPictureInPictureModeChanged inPip=$isInPictureInPictureMode")
         mainHandler.post {
             channel?.invokeMethod("pipChanged", mapOf("inPip" to isInPictureInPictureMode))
+        }
+        mainHandler.removeCallbacks(pipExitCheckTask)
+        if (isInPictureInPictureMode) {
+            pipExitCheckPending = false
+        } else {
+            // Leaving PiP either expands the player (onResume follows) or
+            // closes the PiP window with X (stays in the background).
+            pipExitCheckPending = true
+            mainHandler.postDelayed(pipExitCheckTask, 800)
         }
     }
 
@@ -924,5 +1091,6 @@ class MainActivity : FlutterActivity() {
         private const val REQUEST_VIDEO_PERMISSION = 4201
         private const val REQUEST_SUBTITLE_PICK = 4202
         private const val REQUEST_FONT_PICK = 4203
+        private const val ACTION_PIP_CLOSE = "io.github.jiangdongzhi4869.maku.action.PIP_CLOSE"
     }
 }
