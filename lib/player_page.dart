@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -72,6 +73,9 @@ class _PlayerPageState extends State<PlayerPage> {
   // Video transform: horizontal mirror and portrait flag (hides the rotate
   // button for portrait videos).
   bool _mirrored = false;
+  // Frozen frame shown over the video surface while it is being recreated
+  // around the subtitle picker / orientation change.
+  String? _coverPath;
   bool _videoPortrait = false;
   bool _landscapeReversed = false;
   int _videoDw = 0;
@@ -596,23 +600,44 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Future<void> _addSubtitleFile() async {
+    // Pause the video before opening the external subtitle picker, so it
+    // doesn't keep playing in the background while choosing a file. Picking a
+    // built-in track in the list above never pauses playback. After returning
+    // (selected or cancelled) playback resumes if it was running before.
+    final wasPlaying = !_paused;
+    String? cover;
     try {
-      // Pause the video before opening the external subtitle picker, so it
-      // doesn't keep playing in the background while choosing a file.
-      // Picking a built-in track in the list above never pauses playback.
+      cover = await MakuMpv.instance.captureCover();
+    } catch (_) {}
+    if (mounted && cover != null) setState(() => _coverPath = cover);
+    try {
       if (!_paused) {
         await MakuMpv.instance.setPause(true);
       }
       final path = await MakuMpv.instance.pickSubtitle();
-      if (path == null || path.isEmpty) return;
-      _externalSubPath = path;
-      await MakuMpv.instance.command(['sub-add', path, 'select']);
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      await _refreshTracks();
-      _saveState();
-      if (mounted) _showOsd('已加载字幕 ${path.split('/').last}');
+      if (path != null && path.isNotEmpty) {
+        _externalSubPath = path;
+        await MakuMpv.instance.command(['sub-add', path, 'select']);
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        await _refreshTracks();
+        _saveState();
+        if (mounted) _showOsd('已加载字幕 ${path.split('/').last}');
+      }
+      if (wasPlaying && _paused) {
+        await MakuMpv.instance.setPause(false);
+      }
     } catch (e) {
+      if (wasPlaying && _paused) {
+        try {
+          await MakuMpv.instance.setPause(false);
+        } catch (_) {}
+      }
       if (mounted) _showOsd('加载字幕失败：$e');
+    } finally {
+      if (cover != null) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        if (mounted && _coverPath == cover) setState(() => _coverPath = null);
+      }
     }
   }
 
@@ -1137,6 +1162,19 @@ class _PlayerPageState extends State<PlayerPage> {
             creationParams: const <String, Object?>{},
             creationParamsCodec: const StandardMessageCodec(),
           ),
+          if (_coverPath != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ColoredBox(
+                  color: Colors.black,
+                  child: Image.file(
+                    File(_coverPath!),
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                  ),
+                ),
+              ),
+            ),
           Positioned.fill(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,

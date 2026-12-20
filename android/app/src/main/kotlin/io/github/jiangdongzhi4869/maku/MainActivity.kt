@@ -237,6 +237,7 @@ class MainActivity : FlutterActivity() {
                     result,
                 )
                 "screenshot" -> takeScreenshot(result)
+                "captureCover" -> captureCover(result)
                 "storageGet" -> {
                     result.success(prefs.getString(call.argument<String>("key"), null))
                 }
@@ -399,6 +400,53 @@ class MainActivity : FlutterActivity() {
             result.success(enterPictureInPictureMode(params))
         } catch (e: Exception) {
             result.error("pip_failed", e.message, null)
+        }
+    }
+
+    /**
+     * Captures the current video surface to a cache JPEG so Flutter can keep
+     * showing the last frame while the SurfaceView is destroyed/recreated
+     * around the external subtitle picker.
+     */
+    private fun captureCover(result: MethodChannel.Result) {
+        val view = mpvEngine?.surfaceView
+        if (view == null || view.width <= 0 || view.height <= 0) {
+            result.success(null)
+            return
+        }
+        val bitmap = try {
+            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        } catch (_: Exception) {
+            result.success(null)
+            return
+        }
+        try {
+            PixelCopy.request(view, bitmap, { copyResult ->
+                if (copyResult != PixelCopy.SUCCESS) {
+                    bitmap.recycle()
+                    result.success(null)
+                    return@request
+                }
+                Thread {
+                    try {
+                        val dir = File(cacheDir, "cover").apply { mkdirs() }
+                        val old = dir.listFiles()
+                        val out = File(dir, "cover_${System.currentTimeMillis()}.jpg")
+                        out.outputStream().use { o ->
+                            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, o)
+                        }
+                        bitmap.recycle()
+                        old?.forEach { if (it != out) runCatching { it.delete() } }
+                        mainHandler.post { result.success(out.absolutePath) }
+                    } catch (_: Exception) {
+                        runCatching { bitmap.recycle() }
+                        mainHandler.post { result.success(null) }
+                    }
+                }.start()
+            }, mainHandler)
+        } catch (_: Exception) {
+            bitmap.recycle()
+            result.success(null)
         }
     }
 

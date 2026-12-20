@@ -160,6 +160,10 @@ class MakuMpv {
   /// Returns the saved location, or null if it failed.
   Future<String?> takeScreenshot() => channel.invokeMethod<String>('screenshot');
 
+  /// Captures the current video surface to a cache JPEG used as a frozen
+  /// cover while the surface is recreated (e.g. subtitle picker round-trip).
+  Future<String?> captureCover() => channel.invokeMethod<String>('captureCover');
+
   Future<List<VideoItem>> listVideos({bool includeNoMedia = false}) async {
     final raw = await channel.invokeMethod<List<Object?>>('listVideos', {
       'includeNoMedia': includeNoMedia,
