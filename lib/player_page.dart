@@ -978,89 +978,128 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  /// Right-aligned row of control buttons that scales down if it overflows.
-  Widget _controlBar(List<Widget> children) {
-    return LayoutBuilder(
-      builder: (context, constraints) => Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: constraints.maxWidth),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerRight,
-              child: Row(mainAxisSize: MainAxisSize.min, children: children),
-            ),
+  void _togglePlayPause() {
+    if (_eof) {
+      MakuMpv.instance.seek(0);
+      MakuMpv.instance.setPause(false);
+    } else {
+      MakuMpv.instance.setPause(!_paused);
+    }
+    _scheduleHide();
+  }
+
+  /// Compact bottom row like Reex: previous / play-pause / next on the left,
+  /// rotate on the right. Everything else lives in the top-bar "更多" menu.
+  Widget _bottomControls(bool portraitUi) {
+    final showRotate = !_videoPortrait && !portraitUi;
+    return Row(
+      children: [
+        const SizedBox(width: 8),
+        _barButton(
+          Icons.skip_previous,
+          '上一个',
+          _index > 0 ? () => _playIndex(_index - 1) : null,
+        ),
+        IconButton(
+          icon: Icon(
+            _eof ? Icons.replay : (_paused ? Icons.play_arrow : Icons.pause),
+            color: Colors.white,
           ),
-        ],
-      ),
+          tooltip: _eof ? '重播' : (_paused ? '播放' : '暂停'),
+          onPressed: _togglePlayPause,
+        ),
+        _barButton(
+          Icons.skip_next,
+          '下一个',
+          _index + 1 < _playlist.length ? () => _playIndex(_index + 1) : null,
+        ),
+        const Spacer(),
+        if (showRotate)
+          _barButton(
+            Icons.screen_rotation,
+            _upsideDown ? '恢复方向' : '旋转 180°',
+            _toggleUpsideDown,
+            active: _upsideDown,
+          )
+        else
+          const SizedBox(width: 8),
+      ],
     );
   }
 
-  /// Bottom control buttons. A portrait window wraps them onto two rows (icon
-  /// buttons above, text buttons below); the rotate button is hidden while
-  /// the controls are portrait or while a portrait video is playing.
-  List<Widget> _bottomControls(bool portraitUi) {
-    final showRotate = !_videoPortrait && !portraitUi;
-    final iconButtons = <Widget>[
-      _barButton(Icons.playlist_play, '播放列表', _showPlaylistSheet),
-      _barButton(Icons.picture_in_picture_alt, '画中画', _enterPip),
-      _barButton(Icons.photo_camera_outlined, '截图', _takeScreenshot),
-      if (showRotate)
-        _barButton(
-          Icons.screen_rotation,
-          _upsideDown ? '恢复方向' : '旋转 180°',
-          _toggleUpsideDown,
-          active: _upsideDown,
-        ),
-      _barButton(
-        Icons.flip,
-        _mirrored ? '取消镜像' : '镜像',
-        _toggleMirror,
-        active: _mirrored,
-      ),
-      _barButton(
-        Icons.skip_previous,
-        '上一个',
-        _index > 0 ? () => _playIndex(_index - 1) : null,
-      ),
-      _barButton(
-        Icons.skip_next,
-        '下一个',
-        _index + 1 < _playlist.length ? () => _playIndex(_index + 1) : null,
-      ),
-      _barButton(Icons.navigate_before, '上一帧',
-          () => MakuMpv.instance.command(['frame-back-step'])),
-      _barButton(Icons.navigate_next, '下一帧',
-          () => MakuMpv.instance.command(['frame-step'])),
-    ];
-    final textButtons = <Widget>[
-      TextButton(
-        onPressed: _showSpeedSheet,
-        child: Text('${_speed.toStringAsFixed(2)}x',
-            style: const TextStyle(color: Colors.white)),
-      ),
-      TextButton(
-        onPressed: () => _showTrackSheet(subtitle: true),
-        child: const Text('字幕', style: TextStyle(color: Colors.white)),
-      ),
-      TextButton(
-        onPressed: () => _showTrackSheet(subtitle: false),
-        child: const Text('音轨', style: TextStyle(color: Colors.white)),
-      ),
-      TextButton(
-        onPressed: _showDelaySheet,
-        child: const Text('延迟', style: TextStyle(color: Colors.white)),
-      ),
-      TextButton(
-        onPressed: _showScaleSheet,
-        child: const Text('画面', style: TextStyle(color: Colors.white)),
-      ),
-    ];
-    if (portraitUi) {
-      return [_controlBar(iconButtons), _controlBar(textButtons)];
-    }
-    return [_controlBar([...iconButtons, ...textButtons])];
+  Future<void> _showMoreSheet() async {
+    final showRotate = !_videoPortrait &&
+        !(MediaQuery.sizeOf(context).height > MediaQuery.sizeOf(context).width);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        Widget header(String title) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: Text(
+                title,
+                style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary),
+              ),
+            );
+        Widget item(IconData icon, String title, VoidCallback onTap, {String? trailing}) =>
+            ListTile(
+              leading: Icon(icon),
+              title: Text(title),
+              trailing: trailing == null ? null : Text(trailing),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                onTap();
+              },
+            );
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.9),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.only(bottom: 12),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                  child: Text('更多', style: theme.textTheme.titleMedium),
+                ),
+                header('字幕与音轨'),
+                item(Icons.subtitles_outlined, '字幕', () => _showTrackSheet(subtitle: true)),
+                item(Icons.audiotrack_outlined, '音轨', () => _showTrackSheet(subtitle: false)),
+                item(Icons.timer_outlined, '延迟调整', _showDelaySheet),
+                item(
+                  Icons.speed,
+                  '播放倍速',
+                  _showSpeedSheet,
+                  trailing: '${_speed.toStringAsFixed(2)}x',
+                ),
+                header('画面'),
+                item(Icons.aspect_ratio, '画面尺寸', _showScaleSheet),
+                item(
+                  Icons.flip,
+                  '镜像反转',
+                  _toggleMirror,
+                  trailing: _mirrored ? '开' : '关',
+                ),
+                if (showRotate)
+                  item(
+                    Icons.screen_rotation,
+                    '旋转 180°',
+                    _toggleUpsideDown,
+                    trailing: _upsideDown ? '开' : '关',
+                  ),
+                header('其他'),
+                item(Icons.picture_in_picture_alt, '画中画', _enterPip),
+                item(Icons.navigate_before, '上一帧',
+                    () => MakuMpv.instance.command(['frame-back-step'])),
+                item(Icons.navigate_next, '下一帧',
+                    () => MakuMpv.instance.command(['frame-step'])),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -1155,12 +1194,27 @@ class _PlayerPageState extends State<PlayerPage> {
                     ),
                     if (_playlist.length > 1)
                       Padding(
-                        padding: const EdgeInsets.only(right: 16),
+                        padding: const EdgeInsets.only(right: 8),
                         child: Text(
                           '${_index + 1}/${_playlist.length}',
                           style: const TextStyle(color: Colors.white70, fontSize: 14),
                         ),
                       ),
+                    IconButton(
+                      tooltip: '播放列表',
+                      icon: const Icon(Icons.playlist_play, color: Colors.white),
+                      onPressed: _showPlaylistSheet,
+                    ),
+                    IconButton(
+                      tooltip: '截图',
+                      icon: const Icon(Icons.photo_camera_outlined, color: Colors.white),
+                      onPressed: _takeScreenshot,
+                    ),
+                    IconButton(
+                      tooltip: '更多',
+                      icon: const Icon(Icons.more_vert, color: Colors.white),
+                      onPressed: _showMoreSheet,
+                    ),
                   ],
                 ),
               ),
@@ -1180,21 +1234,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     children: [
                       Row(
                         children: [
-                          IconButton(
-                            icon: Icon(
-                              _eof ? Icons.replay : (_paused ? Icons.play_arrow : Icons.pause),
-                              color: Colors.white,
-                            ),
-                            onPressed: () {
-                              if (_eof) {
-                                MakuMpv.instance.seek(0);
-                                MakuMpv.instance.setPause(false);
-                              } else {
-                                MakuMpv.instance.setPause(!_paused);
-                              }
-                              _scheduleHide();
-                            },
-                          ),
+                          const SizedBox(width: 12),
                           Text(
                             formatDuration(Duration(milliseconds: (shownPos * 1000).round())),
                             style: const TextStyle(color: Colors.white, fontSize: 13),
@@ -1217,9 +1257,10 @@ class _PlayerPageState extends State<PlayerPage> {
                             formatDuration(Duration(milliseconds: (_duration * 1000).round())),
                             style: const TextStyle(color: Colors.white, fontSize: 13),
                           ),
+                          const SizedBox(width: 12),
                         ],
                       ),
-                      ..._bottomControls(portraitUi),
+                      _bottomControls(portraitUi),
                     ],
                   ),
                 ),
