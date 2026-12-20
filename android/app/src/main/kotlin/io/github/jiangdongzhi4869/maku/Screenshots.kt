@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaScannerConnection
 import android.net.Uri
-import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -68,20 +67,11 @@ object Screenshots {
                 MediaStore.Images.Media.HEIGHT,
                 MediaStore.Images.Media.DATA,
             )
-            val selection: String
-            val args: Array<String>
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                selection = "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?"
-                args = arrayOf("${Environment.DIRECTORY_PICTURES}/$DIR_NAME/%")
-            } else {
-                selection = "${MediaStore.Images.Media.DATA} LIKE ?"
-                args = arrayOf("${dir.absolutePath}/%")
-            }
             resolver.query(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                 projection,
-                selection,
-                args,
+                "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?",
+                arrayOf("${Environment.DIRECTORY_PICTURES}/$DIR_NAME/%"),
                 "${MediaStore.Images.Media.DATE_MODIFIED} DESC, ${MediaStore.Images.Media._ID} DESC",
             )?.use { c ->
                 val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)

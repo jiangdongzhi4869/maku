@@ -17,7 +17,6 @@ import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.hardware.display.DisplayManager
 import android.media.AudioManager
-import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -275,31 +274,9 @@ class MainActivity : FlutterActivity() {
                         }
                     }.start()
                 }
-                "hasAllFilesAccess" -> {
-                    result.success(
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            Environment.isExternalStorageManager()
-                        } else {
-                            true
-                        }
-                    )
-                }
+                "hasAllFilesAccess" -> result.success(hasAllFilesAccess())
                 "requestAllFilesAccess" -> {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        try {
-                            startActivity(
-                                Intent(
-                                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                    Uri.parse("package:$packageName"),
-                                )
-                            )
-                        } catch (e: Exception) {
-                            try {
-                                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                            } catch (_: Exception) {
-                            }
-                        }
-                    }
+                    requestAllFilesAccessSetting()
                     result.success(null)
                 }
                 "pickSubtitle" -> pickSubtitle(result)
@@ -743,12 +720,23 @@ class MainActivity : FlutterActivity() {
     private fun hasVideoPermission(): Boolean =
         checkSelfPermission(videoPermission()) == PackageManager.PERMISSION_GRANTED
 
-    private fun hasAllFilesAccess(): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            true
+    private fun hasAllFilesAccess(): Boolean = Environment.isExternalStorageManager()
+
+    private fun requestAllFilesAccessSetting() {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:$packageName"),
+                )
+            )
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            } catch (_: Exception) {
+            }
         }
+    }
 
     /** Picture-in-picture app-op (allowed by default; some ROMs let users switch it off). */
     private fun hasPipPermission(): Boolean {
@@ -786,21 +774,7 @@ class MainActivity : FlutterActivity() {
                 }
             }
             "allFiles" -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    try {
-                        startActivity(
-                            Intent(
-                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                Uri.parse("package:$packageName"),
-                            )
-                        )
-                    } catch (_: Exception) {
-                        try {
-                            startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                        } catch (_: Exception) {
-                        }
-                    }
-                }
+                requestAllFilesAccessSetting()
                 result.success(null)
             }
             "writeSettings" -> {
@@ -838,7 +812,7 @@ class MainActivity : FlutterActivity() {
         getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     private fun streamMinVolume(am: AudioManager): Int =
-        if (Build.VERSION.SDK_INT >= 28) am.getStreamMinVolume(AudioManager.STREAM_MUSIC) else 0
+        am.getStreamMinVolume(AudioManager.STREAM_MUSIC)
 
     /** Media stream volume state: index in [min..max]. */
     private fun volumeState(): Map<String, Any> {
@@ -894,7 +868,7 @@ class MainActivity : FlutterActivity() {
             result.success(false)
             return
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isInPictureInPictureMode) {
+        if (isInPictureInPictureMode) {
             result.success(true)
             return
         }
@@ -905,20 +879,18 @@ class MainActivity : FlutterActivity() {
             val ratio = (w.toDouble() / h.toDouble()).coerceIn(0.42, 2.39)
             val builder = PictureInPictureParams.Builder()
                 .setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                // Custom close action so tapping X goes through us: Flutter can
-                // save the exact playback position before playback stops.
-                try {
-                    val closeAction = RemoteAction(
-                        Icon.createWithResource(this, R.drawable.ic_pip_close),
-                        "关闭",
-                        "关闭画中画",
-                        pipClosePendingIntent(),
-                    )
-                    builder.setCloseAction(closeAction)
-                } catch (e: Exception) {
-                    android.util.Log.i("maku", "setCloseAction failed: $e")
-                }
+            // Custom close action so tapping X goes through us: Flutter can
+            // save the exact playback position before playback stops.
+            try {
+                val closeAction = RemoteAction(
+                    Icon.createWithResource(this, R.drawable.ic_pip_close),
+                    "关闭",
+                    "关闭画中画",
+                    pipClosePendingIntent(),
+                )
+                builder.setCloseAction(closeAction)
+            } catch (e: Exception) {
+                android.util.Log.i("maku", "setCloseAction failed: $e")
             }
             result.success(enterPictureInPictureMode(builder.build()))
         } catch (e: Exception) {
@@ -940,13 +912,9 @@ class MainActivity : FlutterActivity() {
         if (pipCloseReceiverRegistered) return
         try {
             val filter = IntentFilter(ACTION_PIP_CLOSE)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                // The PiP close action is sent by SystemUI through our
-                // PendingIntent, so the receiver must accept that broadcast.
-                registerReceiver(pipCloseReceiver, filter, Context.RECEIVER_EXPORTED)
-            } else {
-                registerReceiver(pipCloseReceiver, filter)
-            }
+            // The PiP close action is sent by SystemUI through our
+            // PendingIntent, so the receiver must accept that broadcast.
+            registerReceiver(pipCloseReceiver, filter, Context.RECEIVER_EXPORTED)
             pipCloseReceiverRegistered = true
         } catch (e: Exception) {
             android.util.Log.i("maku", "registerPipCloseReceiver failed: $e")
@@ -1197,58 +1165,37 @@ class MainActivity : FlutterActivity() {
 
     /** Saves PNG into Pictures/Maku; returns (absolute path, actual display name, content URI). */
     private fun saveBitmapToGallery(bitmap: Bitmap, name: String): Triple<String, String, String> {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Maku")
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
-            val resolver = contentResolver
-            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                ?: throw IllegalStateException("MediaStore insert failed")
-            try {
-                val out = resolver.openOutputStream(uri)
-                    ?: throw IllegalStateException("Cannot open MediaStore output")
-                out.use { o ->
-                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, o)) {
-                        throw IllegalStateException("PNG encode failed")
-                    }
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Maku")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val resolver = contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("MediaStore insert failed")
+        try {
+            val out = resolver.openOutputStream(uri)
+                ?: throw IllegalStateException("Cannot open MediaStore output")
+            out.use { o ->
+                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, o)) {
+                    throw IllegalStateException("PNG encode failed")
                 }
-                val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-                resolver.update(uri, done, null, null)
-            } catch (e: Exception) {
-                runCatching { resolver.delete(uri, null, null) }
-                throw e
             }
-            // MediaStore may rename on a name collision: read back the actual name.
-            var actual = name
-            runCatching {
-                resolver.query(uri, arrayOf(MediaStore.Images.Media.DISPLAY_NAME), null, null, null)
-                    ?.use { c -> if (c.moveToFirst()) c.getString(0)?.let { actual = it } }
-            }
-            val abs = File(Screenshots.dir(this), actual).absolutePath
-            return Triple(abs, actual, uri.toString())
+            val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+            resolver.update(uri, done, null, null)
+        } catch (e: Exception) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw e
         }
-        @Suppress("DEPRECATION")
-        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Maku")
-        if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("Cannot create Pictures/Maku")
+        // MediaStore may rename on a name collision: read back the actual name.
         var actual = name
-        var out = File(dir, actual)
-        var n = 1
-        while (out.exists()) {
-            val dot = name.lastIndexOf('.')
-            actual = if (dot > 0) "${name.substring(0, dot)}_$n${name.substring(dot)}" else "${name}_$n"
-            out = File(dir, actual)
-            n++
+        runCatching {
+            resolver.query(uri, arrayOf(MediaStore.Images.Media.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0)?.let { actual = it } }
         }
-        out.outputStream().use { o ->
-            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, o)) {
-                throw IllegalStateException("PNG encode failed")
-            }
-        }
-        MediaScannerConnection.scanFile(this, arrayOf(out.absolutePath), arrayOf("image/png"), null)
-        return Triple(out.absolutePath, actual, "")
+        val abs = File(Screenshots.dir(this), actual).absolutePath
+        return Triple(abs, actual, uri.toString())
     }
 
     override fun onPictureInPictureModeChanged(
