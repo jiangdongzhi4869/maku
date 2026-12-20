@@ -236,6 +236,8 @@ class _PlayerPageState extends State<PlayerPage> {
       // Volume is controlled through the system media stream, keep mpv at 100%.
       await MakuMpv.instance.setProperty('volume', '100');
       await MakuMpv.instance.setProperty('options/hwdec', _p.hwdec);
+      // mpv built-in stats overlay (stats.lua): font_size 20 -> 22 (+1sp).
+      await MakuMpv.instance.setProperty('options/script-opts', 'stats-font_size=22');
       await _applyVideoScale();
       await _applySubtitleStyle();
       await MakuMpv.instance.setProperty('sub-auto', _p.subtitleAutoLoad ? 'exact' : 'no');
