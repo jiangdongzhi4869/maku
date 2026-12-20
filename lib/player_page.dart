@@ -73,6 +73,7 @@ class _PlayerPageState extends State<PlayerPage> {
   // button for portrait videos).
   bool _mirrored = false;
   bool _videoPortrait = false;
+  bool _landscapeReversed = false;
   int _videoDw = 0;
   int _videoDh = 0;
   bool _started = false;
@@ -129,11 +130,18 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   /// Landscape videos play in landscape; portrait videos play in portrait.
-  void _applyOrientation(bool portrait) {
+  /// For landscape, a single orientation is requested so Android actually
+  /// rotates the display (SCREEN_ORIENTATION_LANDSCAPE / REVERSE_LANDSCAPE),
+  /// which also turns the system status/gesture bars with it (like Reex).
+  void _applyOrientation(bool portrait, {bool reversed = false}) {
     SystemChrome.setPreferredOrientations(
       portrait
           ? const [DeviceOrientation.portraitUp]
-          : const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight],
+          : [
+              reversed
+                  ? DeviceOrientation.landscapeRight
+                  : DeviceOrientation.landscapeLeft,
+            ],
     );
   }
 
@@ -380,6 +388,7 @@ class _PlayerPageState extends State<PlayerPage> {
       _mirrored = false;
       _orientationKnown = _current.width > 0 && _current.height > 0;
       _videoPortrait = _orientationKnown && _current.height > _current.width;
+      _landscapeReversed = false;
       _videoDw = 0;
       _videoDh = 0;
       _controlsVisible = true;
@@ -790,13 +799,13 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
-  /// Rotates the screen to the other orientation (portrait <-> landscape),
-  /// like Next Player's rotate button. Rotating while already in portrait
-  /// goes back to landscape, so the button stays usable in both directions.
+  /// Toggles the display between landscape and reverse landscape (180°) by
+  /// asking Android to rotate the real display, like Reex's rotate button.
   void _rotateScreen() {
-    final portraitUi = MediaQuery.sizeOf(context).height > MediaQuery.sizeOf(context).width;
-    _applyOrientation(!portraitUi);
-    _showOsd(portraitUi ? '横屏' : '竖屏');
+    if (_videoPortrait) return;
+    setState(() => _landscapeReversed = !_landscapeReversed);
+    _applyOrientation(false, reversed: _landscapeReversed);
+    _showOsd(_landscapeReversed ? '旋转 180°' : '恢复方向');
     _scheduleHide();
   }
 
@@ -1007,7 +1016,7 @@ class _PlayerPageState extends State<PlayerPage> {
         if (showRotate)
           _barButton(
             Icons.screen_rotation,
-            '旋转屏幕',
+            '旋转 180°',
             _rotateScreen,
           )
         else
@@ -1083,7 +1092,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   trailing: _mirrored ? '开' : '关',
                 ),
                 if (showRotate)
-                  item(Icons.screen_rotation, '旋转屏幕', _rotateScreen),
+                  item(Icons.screen_rotation, '旋转 180°', _rotateScreen),
                 header('其他'),
                 item(Icons.picture_in_picture_alt, '画中画', _enterPip),
               ],
