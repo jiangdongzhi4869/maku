@@ -1,6 +1,8 @@
 package io.github.jiangdongzhi4869.maku
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.Surface
 import android.view.SurfaceView
@@ -21,6 +23,12 @@ class MpvEngine(private val context: Context) {
     private var pendingUserAgent: String = ""
     private var pendingReferrer: String = ""
     private var defaultUserAgent: String? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var redrawRunnable: Runnable? = null
+
+    /** Last pause state reported by mpv / set from the app. */
+    @Volatile
+    private var paused = false
 
     /** The SurfaceView currently showing the video (used for screenshots via PixelCopy). */
     @Volatile
@@ -78,6 +86,7 @@ class MpvEngine(private val context: Context) {
             }
 
             override fun eventProperty(property: String, value: Boolean) {
+                if (property == "pause") paused = value
                 onProperty?.invoke(property, value)
             }
 
@@ -202,10 +211,12 @@ class MpvEngine(private val context: Context) {
         val lib = mpv ?: return
         applyHttpOptions(lib, pendingUserAgent, pendingReferrer)
         lib.command(arrayOf("loadfile", path))
+        paused = false
         lib.setPropertyBoolean("pause", false)
     }
 
     fun setPause(pause: Boolean) {
+        paused = pause
         mpv?.setPropertyBoolean("pause", pause)
     }
 
@@ -225,7 +236,28 @@ class MpvEngine(private val context: Context) {
 
     /** Tells mpv the current surface size (pixels); required for correct scaling and OSD/subtitle layout. */
     fun setSurfaceSize(width: Int, height: Int) {
-        if (width > 0 && height > 0) mpv?.setPropertyString("android-surface-size", "${width}x${height}")
+        if (width > 0 && height > 0) {
+            mpv?.setPropertyString("android-surface-size", "${width}x${height}")
+            // While playing mpv keeps painting new frames, but when paused the
+            // resized surface would show a stale, torn frame after a rotation
+            // (portrait <-> landscape). Force a redraw of the paused frame once
+            // the new surface size has been applied.
+            if (paused) schedulePausedRedraw()
+        }
+    }
+
+    private fun schedulePausedRedraw() {
+        redrawRunnable?.let { mainHandler.removeCallbacks(it) }
+        val task = Runnable {
+            redrawRunnable = null
+            val lib = mpv ?: return@Runnable
+            if (!paused) return@Runnable
+            // An exact seek to the current position re-renders the paused frame
+            // without changing position or playback state.
+            lib.command(arrayOf("seek", "0", "relative+exact"))
+        }
+        redrawRunnable = task
+        mainHandler.postDelayed(task, 120)
     }
 
     /** Current track list (audio / video / sub) as plain maps for Flutter. */
