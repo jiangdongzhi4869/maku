@@ -304,6 +304,20 @@ class MainActivity : FlutterActivity() {
                     result,
                 )
                 "screenshot" -> takeScreenshot(result)
+                "screenshotDir" -> result.success(Screenshots.dir(this).absolutePath)
+                "listScreenshots" -> Screenshots.listAsync(applicationContext, result)
+                "deleteScreenshots" -> {
+                    val raw = call.argument<List<*>>("items") ?: emptyList<Any>()
+                    val specs = raw.mapNotNull { item ->
+                        val m = item as? Map<*, *> ?: return@mapNotNull null
+                        mapOf(
+                            "uri" to (m["uri"] as? String ?: ""),
+                            "path" to (m["path"] as? String ?: ""),
+                            "name" to (m["name"] as? String ?: ""),
+                        )
+                    }
+                    Screenshots.deleteAsync(applicationContext, specs, result)
+                }
                 "captureCover" -> captureCover(result)
                 "storageGet" -> {
                     result.success(prefs.getString(call.argument<String>("key"), null))
@@ -1018,15 +1032,59 @@ class MainActivity : FlutterActivity() {
                 val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
                 val name = "Maku_$stamp.png"
                 val saved = saveBitmapToGallery(bitmap, name)
+                val preview = saveScreenshotPreview(bitmap)
                 bitmap.recycle()
-                mainHandler.post { result.success(saved) }
+                mainHandler.post {
+                    result.success(
+                        mapOf(
+                            "path" to saved.first,
+                            "name" to saved.second,
+                            "uri" to saved.third,
+                            "preview" to (preview?.absolutePath ?: saved.first),
+                        )
+                    )
+                }
             } catch (e: Exception) {
                 mainHandler.post { result.error("screenshot_failed", e.message ?: "$e", null) }
             }
         }.start()
     }
 
-    private fun saveBitmapToGallery(bitmap: Bitmap, name: String): String {
+    /** Small cache JPEG of the shot for the player's thumbnail popup. */
+    private fun saveScreenshotPreview(bitmap: Bitmap): File? {
+        return try {
+            val dir = File(cacheDir, "shot_preview").apply { mkdirs() }
+            val out = File(dir, "preview_${System.currentTimeMillis()}.jpg")
+            val longest = maxOf(bitmap.width, bitmap.height)
+            val scaled = if (longest > 960) {
+                val s = 960f / longest
+                Bitmap.createScaledBitmap(
+                    bitmap,
+                    (bitmap.width * s).roundToInt().coerceAtLeast(1),
+                    (bitmap.height * s).roundToInt().coerceAtLeast(1),
+                    true,
+                )
+            } else {
+                bitmap
+            }
+            val ok = out.outputStream().use { o ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, 88, o)
+            }
+            if (scaled !== bitmap) scaled.recycle()
+            if (!ok) {
+                runCatching { out.delete() }
+                null
+            } else {
+                dir.listFiles()?.forEach { if (it != out) runCatching { it.delete() } }
+                out
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Saves PNG into Pictures/Maku; returns (absolute path, actual display name, content URI). */
+    private fun saveBitmapToGallery(bitmap: Bitmap, name: String): Triple<String, String, String> {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, name)
@@ -1051,19 +1109,34 @@ class MainActivity : FlutterActivity() {
                 runCatching { resolver.delete(uri, null, null) }
                 throw e
             }
-            return "Pictures/Maku/$name"
+            // MediaStore may rename on a name collision: read back the actual name.
+            var actual = name
+            runCatching {
+                resolver.query(uri, arrayOf(MediaStore.Images.Media.DISPLAY_NAME), null, null, null)
+                    ?.use { c -> if (c.moveToFirst()) c.getString(0)?.let { actual = it } }
+            }
+            val abs = File(Screenshots.dir(this), actual).absolutePath
+            return Triple(abs, actual, uri.toString())
         }
         @Suppress("DEPRECATION")
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Maku")
         if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("Cannot create Pictures/Maku")
-        val out = File(dir, name)
+        var actual = name
+        var out = File(dir, actual)
+        var n = 1
+        while (out.exists()) {
+            val dot = name.lastIndexOf('.')
+            actual = if (dot > 0) "${name.substring(0, dot)}_$n${name.substring(dot)}" else "${name}_$n"
+            out = File(dir, actual)
+            n++
+        }
         out.outputStream().use { o ->
             if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, o)) {
                 throw IllegalStateException("PNG encode failed")
             }
         }
         MediaScannerConnection.scanFile(this, arrayOf(out.absolutePath), arrayOf("image/png"), null)
-        return "Pictures/Maku/$name"
+        return Triple(out.absolutePath, actual, "")
     }
 
     override fun onPictureInPictureModeChanged(

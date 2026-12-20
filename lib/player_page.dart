@@ -24,7 +24,7 @@ class PlayerPage extends StatefulWidget {
   State<PlayerPage> createState() => _PlayerPageState();
 }
 
-class _PlayerPageState extends State<PlayerPage> {
+class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateMixin {
   // Playback state (driven by mpv property events).
   double _position = 0;
   double _duration = 0;
@@ -60,6 +60,12 @@ class _PlayerPageState extends State<PlayerPage> {
   Timer? _hideTimer;
   String? _osd;
   Timer? _osdTimer;
+  // Screenshot thumbnail popup (Reex-style): slides in from the left edge,
+  // holds briefly, then slides back out.
+  late final AnimationController _shotAnim;
+  String? _shotPreview;
+  Timer? _shotTimer;
+  int _shotSeq = 0;
 
   // Gesture state.
   bool _dragSeeking = false;
@@ -107,6 +113,10 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void initState() {
     super.initState();
+    _shotAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 160),
+    );
     final src = widget.playlist;
     if (src != null && src.isNotEmpty) {
       _playlist = src;
@@ -343,6 +353,9 @@ class _PlayerPageState extends State<PlayerPage> {
         final inPip = args?['inPip'] == true;
         _hideTimer?.cancel();
         _osdTimer?.cancel();
+        _shotTimer?.cancel();
+        _shotSeq++;
+        _shotAnim.value = 0;
         _lastPipSaveSecond = -1;
         if (inPip && _statsPage != 0) {
           // The stats overlay is unreadable in a tiny PiP window.
@@ -354,6 +367,7 @@ class _PlayerPageState extends State<PlayerPage> {
           if (inPip) {
             _controlsVisible = false;
             _osd = null;
+            _shotPreview = null;
             _dragSeeking = false;
           } else {
             _controlsVisible = true;
@@ -376,6 +390,8 @@ class _PlayerPageState extends State<PlayerPage> {
     _saveState();
     _hideTimer?.cancel();
     _osdTimer?.cancel();
+    _shotTimer?.cancel();
+    _shotAnim.dispose();
     MakuMpv.channel.setMethodCallHandler(null);
     MakuMpv.instance.release();
     MakuMpv.instance.setKeepScreenOn(false);
@@ -918,10 +934,61 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _takeScreenshot() async {
     try {
       final saved = await MakuMpv.instance.takeScreenshot();
-      if (saved != null && mounted) _showOsd('截图已保存：$saved');
+      if (saved == null || !mounted) return;
+      final preview = saved.previewPath;
+      if (preview.isEmpty) return;
+      // Decode the preview first so the card never appears blank.
+      try {
+        await precacheImage(FileImage(File(preview)), context);
+      } catch (_) {}
+      if (!mounted) return;
+      _showScreenshotPopup(preview);
     } catch (e) {
       if (mounted) _showOsd('截图失败：$e');
     }
+  }
+
+  /// Shows the captured thumbnail card for a moment (like Reex): slide in
+  /// from the left edge, hold ~1s, slide out.
+  void _showScreenshotPopup(String previewPath) {
+    _shotTimer?.cancel();
+    final seq = ++_shotSeq;
+    setState(() => _shotPreview = previewPath);
+    _shotAnim.forward(from: 0);
+    _shotTimer = Timer(const Duration(milliseconds: 1000), () {
+      if (!mounted || seq != _shotSeq) return;
+      _shotAnim.reverse().whenComplete(() {
+        if (mounted && seq == _shotSeq && _shotAnim.status == AnimationStatus.dismissed) {
+          setState(() => _shotPreview = null);
+        }
+      });
+    });
+  }
+
+  /// Rounded screenshot card with the theme-coloured ring, like Reex.
+  Widget _screenshotCard(String previewPath) {
+    final primary = Theme.of(context).colorScheme.primary;
+    const imgW = 104.0;
+    const imgH = imgW * 9 / 16;
+    return Container(
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: Colors.black,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: primary, width: 2.5),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: Image.file(
+          File(previewPath),
+          width: imgW,
+          height: imgH,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.medium,
+        ),
+      ),
+    );
   }
 
   // ---- video transform (screen rotation & mirror) ----
@@ -1549,6 +1616,36 @@ class _PlayerPageState extends State<PlayerPage> {
                       ),
                     ),
                   ],
+                ),
+              ),
+            ),
+          if (_shotPreview != null && !_inPip)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: LayoutBuilder(
+                  builder: (ctx, box) {
+                    const imgW = 104.0;
+                    const imgH = imgW * 9 / 16;
+                    const cardW = imgW + 15; // image + 2 * (padding 5 + border 2.5)
+                    const cardH = imgH + 15;
+                    const left = 18.0;
+                    // Same spot as Reex: left edge, about a quarter from the top.
+                    final top = (box.maxHeight * 0.236 - cardH / 2)
+                        .clamp(8.0, (box.maxHeight - cardH - 8).clamp(8.0, double.infinity));
+                    return AnimatedBuilder(
+                      animation: _shotAnim,
+                      builder: (ctx, child) {
+                        final t = Curves.easeOutCubic.transform(_shotAnim.value);
+                        final x = -cardW - 8 + (left + cardW + 8) * t;
+                        return Stack(
+                          children: [
+                            Positioned(left: x, top: top, child: child!),
+                          ],
+                        );
+                      },
+                      child: _screenshotCard(_shotPreview!),
+                    );
+                  },
                 ),
               ),
             ),

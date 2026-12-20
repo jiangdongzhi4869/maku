@@ -106,6 +106,68 @@ class BrightnessResult {
   final double percent;
 }
 
+/// Just-saved player screenshot returned by [MakuMpv.takeScreenshot].
+class ScreenshotSaved {
+  const ScreenshotSaved({
+    required this.path,
+    required this.name,
+    required this.previewPath,
+  });
+
+  /// Absolute path of the PNG in Pictures/Maku.
+  final String path;
+
+  /// Actual file name (MediaStore may append a suffix on collisions).
+  final String name;
+
+  /// Small cache JPEG used for the player's thumbnail popup.
+  final String previewPath;
+}
+
+/// One saved player screenshot in Pictures/Maku.
+class ScreenshotItem {
+  const ScreenshotItem({
+    required this.uri,
+    required this.path,
+    required this.name,
+    required this.sizeBytes,
+    required this.dateMs,
+    required this.thumbPath,
+  });
+
+  /// MediaStore content URI (empty for files found only by directory scan).
+  final String uri;
+
+  /// Absolute file path.
+  final String path;
+
+  /// File name, e.g. `Maku_20261220_173433.png`.
+  final String name;
+
+  final int sizeBytes;
+
+  /// Last modified time in milliseconds since epoch.
+  final int dateMs;
+
+  /// Cached JPEG thumbnail (longest side <= 480 px), or empty.
+  final String thumbPath;
+
+  factory ScreenshotItem.fromMap(Map<Object?, Object?> m) => ScreenshotItem(
+        uri: (m['uri'] as String?) ?? '',
+        path: (m['path'] as String?) ?? '',
+        name: (m['name'] as String?) ?? '',
+        sizeBytes: (m['size'] as num?)?.toInt() ?? 0,
+        dateMs: (m['dateMs'] as num?)?.toInt() ?? 0,
+        thumbPath: (m['thumb'] as String?) ?? '',
+      );
+
+  Map<String, Object?> toChannelMap() => {
+        'uri': uri,
+        'path': path,
+        'name': name,
+      };
+}
+
 /// Bridge to the Android libmpv engine (`maku/mpv` method channel).
 class MakuMpv {
   MakuMpv._();
@@ -240,8 +302,42 @@ class MakuMpv {
       (await channel.invokeMethod<bool>('enterPip', {'width': width, 'height': height})) ?? false;
 
   /// Saves the current frame (with subtitles) as PNG into Pictures/Maku.
-  /// Returns the saved location, or null if it failed.
-  Future<String?> takeScreenshot() => channel.invokeMethod<String>('screenshot');
+  /// Returns the saved file info (plus a cache preview for the popup), or null.
+  Future<ScreenshotSaved?> takeScreenshot() async {
+    final raw = await channel.invokeMethod<Map<Object?, Object?>>('screenshot');
+    if (raw == null) return null;
+    final path = (raw['path'] as String?) ?? '';
+    return ScreenshotSaved(
+      path: path,
+      name: (raw['name'] as String?) ?? '',
+      previewPath: (raw['preview'] as String?)?.isNotEmpty == true
+          ? (raw['preview'] as String)
+          : path,
+    );
+  }
+
+  /// Absolute folder where player screenshots are saved
+  /// (`/storage/emulated/0/Pictures/Maku`).
+  Future<String> screenshotDir() async =>
+      (await channel.invokeMethod<String>('screenshotDir')) ?? '';
+
+  /// Lists saved player screenshots (newest first) with cached thumbnails.
+  Future<List<ScreenshotItem>> listScreenshots() async {
+    final raw = await channel.invokeMethod<List<Object?>>('listScreenshots');
+    return (raw ?? const <Object?>[])
+        .whereType<Map<Object?, Object?>>()
+        .map(ScreenshotItem.fromMap)
+        .toList(growable: false);
+  }
+
+  /// Deletes the given screenshots from the gallery/Pictures-Maku folder.
+  /// Returns how many were deleted.
+  Future<int> deleteScreenshots(List<ScreenshotItem> items) async {
+    final raw = await channel.invokeMethod<Map<Object?, Object?>>('deleteScreenshots', {
+      'items': [for (final item in items) item.toChannelMap()],
+    });
+    return (raw?['deleted'] as num?)?.toInt() ?? 0;
+  }
 
   /// Captures the current video surface to a cache JPEG used as a frozen
   /// cover while the surface is recreated (e.g. subtitle picker round-trip).

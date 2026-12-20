@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'mpv.dart';
+import 'screenshots_page.dart';
 import 'store.dart';
 
 const Map<String, int> _kTextColors = {
@@ -49,6 +50,7 @@ const List<int> _kThumbPositionOptions = [
 enum _SettingsGroup {
   library('视频库', '缩略图生成、隐藏视频扫描'),
   history('播放历史记忆', '进度、音量、亮度、倍速、字幕轨、音轨'),
+  screenshot('截图', '存放位置、查看与多选删除'),
   player('播放器', '控件自动隐藏、解码方式'),
   gesture('手势', '双击、长按、滑动'),
   subtitle('字幕', '自动加载字幕、字幕样式'),
@@ -77,7 +79,11 @@ class SettingsPage extends StatelessWidget {
             subtitle: Text(group.summary),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => _SettingsGroupPage(group: group)),
+              MaterialPageRoute<void>(
+                builder: (_) => group == _SettingsGroup.screenshot
+                    ? const ScreenshotsPage()
+                    : _SettingsGroupPage(group: group),
+              ),
             ),
           );
         },
@@ -711,6 +717,7 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage>
     final Widget body = switch (widget.group) {
       _SettingsGroup.library => _libraryBody(),
       _SettingsGroup.history => _historyBody(),
+      _SettingsGroup.screenshot => const SizedBox.shrink(),
       _SettingsGroup.player => _playerBody(),
       _SettingsGroup.gesture => _gestureBody(),
       _SettingsGroup.subtitle => _subtitleBody(),
@@ -810,7 +817,7 @@ class _PermissionsPage extends StatelessWidget {
     (
       Icons.photo_camera_outlined,
       '播放器截图',
-      '只有在你主动点击截图时才会生成，并保存到相册的 Pictures/Maku 目录。截图不会上传；卸载应用不会删除相册中的截图，需要你自行在相册中删除。',
+      '只有在你主动点击截图时才会生成，并保存到相册的 Pictures/Maku 目录。截图不会上传；卸载应用不会删除相册中的截图，可在「设置 → 截图」中查看、预览并长按多选删除，也可以直接在系统相册中删除。',
     ),
   ];
 
@@ -946,7 +953,7 @@ class _PermissionsPage extends StatelessWidget {
             '拒绝或撤回权限：权限可以随时在系统「设置 → 应用 → Maku → 权限」中管理。拒绝「读取视频」将无法显示本地视频；不开启「显示隐藏视频」时不会申请「所有文件访问权限」；拒绝「网络访问」不影响本地视频播放。',
             '清除本地数据：在系统设置中清除 Maku 的存储空间或卸载应用，即可删除播放记录、收藏、设置、缩略图缓存和网络源信息。',
             '管理网络源：在网络页删除对应条目，其保存在本机的地址和账号信息会一并删除。',
-            '相册截图：截图保存在系统相册中，需要你在相册里手动删除。',
+            '截图：可在「设置 → 截图」中查看保存位置、预览并长按多选删除，也可以直接在系统相册中删除。',
           ]),
         ],
       ),
