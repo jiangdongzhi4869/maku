@@ -447,14 +447,16 @@ class _HomePageState extends State<HomePage> {
       }
       final dirs = groups.keys.toList()
         ..sort((a, b) => _compareFolders(a, b, groups));
-      final folderList = _buildFolderList(context, dirs, groups);
+      final folderContent = _lib.viewMode == 'grid'
+          ? _buildFolderGrid(context, dirs, groups)
+          : _buildFolderList(context, dirs, groups);
       final recent = _query.trim().isEmpty ? _recentVideos(videos) : const <VideoItem>[];
-      if (recent.isEmpty) return folderList;
+      if (recent.isEmpty) return folderContent;
       return Column(
         children: [
           _buildRecentSection(context, recent, videos),
           const Divider(height: 1),
-          Expanded(child: folderList),
+          Expanded(child: folderContent),
         ],
       );
     }
@@ -588,6 +590,83 @@ class _HomePageState extends State<HomePage> {
   Widget _folderThumb(BuildContext context, List<VideoItem> items) {
     const width = 84.0;
     const height = 47.25;
+    return SizedBox(
+      width: width,
+      height: height,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: _folderCover(context, items, iconSize: 16),
+      ),
+    );
+  }
+
+  Widget _buildFolderGrid(
+    BuildContext context,
+    List<String> dirs,
+    Map<String, List<VideoItem>> groups,
+  ) {
+    const textStyle = TextStyle(
+      color: Colors.white,
+      fontSize: 11,
+      height: 1.25,
+      fontWeight: FontWeight.w400,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = (constraints.maxWidth / 190).floor().clamp(2, 6);
+        return GridView.builder(
+          padding: const EdgeInsets.all(16),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            mainAxisSpacing: 16,
+            crossAxisSpacing: 16,
+            childAspectRatio: 16 / 9,
+          ),
+          itemCount: dirs.length,
+          itemBuilder: (context, index) {
+            final dir = dirs[index];
+            final items = groups[dir]!;
+            return Card(
+              margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => setState(() => _openFolder = dir),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _folderCover(context, items, iconSize: 28),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Text(
+                          _folderName(dir),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: textStyle,
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: 8,
+                      bottom: 4,
+                      child: Text('${items.length} 个视频', style: textStyle),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  /// 2x2 cover built from up to the first four videos; a single video fills
+  /// the whole cover. Each cell keeps the 16:9 aspect of the cover.
+  Widget _folderCover(BuildContext context, List<VideoItem> items, {required double iconSize}) {
     final cs = Theme.of(context).colorScheme;
     final thumbs = items.take(4).toList();
     Widget cell(VideoItem? v) {
@@ -600,48 +679,36 @@ class _HomePageState extends State<HomePage> {
         path: v.path,
         portrait: v.height > v.width,
         contain: true,
-        iconSize: 16,
+        iconSize: iconSize,
         strategy: _lib.thumbStrategy,
         position: _lib.thumbPosition,
       );
     }
 
-    final Widget cover;
-    if (thumbs.length == 1) {
-      cover = cell(thumbs[0]);
-    } else {
-      final cells = <VideoItem?>[
-        ...thumbs,
-        for (var i = thumbs.length; i < 4; i++) null,
-      ];
-      cover = Column(
-        children: [
-          Expanded(
-            child: Row(
-              children: [
-                Expanded(child: cell(cells[0])),
-                Expanded(child: cell(cells[1])),
-              ],
-            ),
+    if (thumbs.length == 1) return cell(thumbs[0]);
+    final cells = <VideoItem?>[
+      ...thumbs,
+      for (var i = thumbs.length; i < 4; i++) null,
+    ];
+    return Column(
+      children: [
+        Expanded(
+          child: Row(
+            children: [
+              Expanded(child: cell(cells[0])),
+              Expanded(child: cell(cells[1])),
+            ],
           ),
-          Expanded(
-            child: Row(
-              children: [
-                Expanded(child: cell(cells[2])),
-                Expanded(child: cell(cells[3])),
-              ],
-            ),
+        ),
+        Expanded(
+          child: Row(
+            children: [
+              Expanded(child: cell(cells[2])),
+              Expanded(child: cell(cells[3])),
+            ],
           ),
-        ],
-      );
-    }
-    return SizedBox(
-      width: width,
-      height: height,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: cover,
-      ),
+        ),
+      ],
     );
   }
 
