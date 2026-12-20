@@ -1027,6 +1027,19 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
+  /// Floating < > pill above the bottom panel, like Reex: step one frame
+  /// back / forward without opening the "更多" menu.
+  Widget _frameStepButton(IconData icon, String tooltip, String command) {
+    return IconButton(
+      tooltip: tooltip,
+      icon: Icon(icon, color: Colors.white, size: 20),
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 40, height: 34),
+      style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+      onPressed: () => MakuMpv.instance.command([command]),
+    );
+  }
+
   Future<void> _showMoreSheet() async {
     final showRotate = !_videoPortrait &&
         !(MediaQuery.sizeOf(context).height > MediaQuery.sizeOf(context).width);
@@ -1090,10 +1103,6 @@ class _PlayerPageState extends State<PlayerPage> {
                   ),
                 header('其他'),
                 item(Icons.picture_in_picture_alt, '画中画', _enterPip),
-                item(Icons.navigate_before, '上一帧',
-                    () => MakuMpv.instance.command(['frame-back-step'])),
-                item(Icons.navigate_next, '下一帧',
-                    () => MakuMpv.instance.command(['frame-step'])),
               ],
             ),
           ),
@@ -1226,43 +1235,68 @@ class _PlayerPageState extends State<PlayerPage> {
               bottom: 0,
               child: SafeArea(
                 top: false,
-                child: Container(
-                  color: Colors.black.withValues(alpha: 0.45),
-                  padding: const EdgeInsets.only(left: 8, right: 8),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 12, bottom: 8),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.45),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _frameStepButton(Icons.chevron_left, '上一帧', 'frame-back-step'),
+                              _frameStepButton(Icons.chevron_right, '下一帧', 'frame-step'),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      padding: const EdgeInsets.only(left: 8, right: 8),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          const SizedBox(width: 12),
-                          Text(
-                            formatDuration(Duration(milliseconds: (shownPos * 1000).round())),
-                            style: const TextStyle(color: Colors.white, fontSize: 13),
+                          Row(
+                            children: [
+                              const SizedBox(width: 12),
+                              Text(
+                                formatDuration(Duration(milliseconds: (shownPos * 1000).round())),
+                                style: const TextStyle(color: Colors.white, fontSize: 13),
+                              ),
+                              Expanded(
+                                child: Slider(
+                                  value: shownPos.clamp(0.0, max),
+                                  max: max,
+                                  onChanged: (v) => setState(() {
+                                    _dragSeeking = true;
+                                    _dragValue = v;
+                                  }),
+                                  onChangeEnd: (v) {
+                                    _dragSeeking = false;
+                                    MakuMpv.instance.seek(v);
+                                  },
+                                ),
+                              ),
+                              Text(
+                                formatDuration(Duration(milliseconds: (_duration * 1000).round())),
+                                style: const TextStyle(color: Colors.white, fontSize: 13),
+                              ),
+                              const SizedBox(width: 12),
+                            ],
                           ),
-                          Expanded(
-                            child: Slider(
-                              value: shownPos.clamp(0.0, max),
-                              max: max,
-                              onChanged: (v) => setState(() {
-                                _dragSeeking = true;
-                                _dragValue = v;
-                              }),
-                              onChangeEnd: (v) {
-                                _dragSeeking = false;
-                                MakuMpv.instance.seek(v);
-                              },
-                            ),
-                          ),
-                          Text(
-                            formatDuration(Duration(milliseconds: (_duration * 1000).round())),
-                            style: const TextStyle(color: Colors.white, fontSize: 13),
-                          ),
-                          const SizedBox(width: 12),
+                          _bottomControls(portraitUi),
                         ],
                       ),
-                      _bottomControls(portraitUi),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
