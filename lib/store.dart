@@ -121,6 +121,9 @@ class PlayerSettings {
 
   /// Video sizing mode: 'fit' | 'fill' | 'stretch' | '16:9' | '4:3' | '1:1'.
   String scaleMode = 'fit';
+
+  /// 「快速定位」 (like Reex): seek to keyframes for speed (lower precision).
+  bool fastSeek = false;
   final SubtitleSettings sub = SubtitleSettings();
 
   Map<String, Object?> toJson() => {
@@ -137,6 +140,7 @@ class PlayerSettings {
         'subtitleAutoLoad': subtitleAutoLoad,
         'hwdec': hwdec,
         'scaleMode': scaleMode,
+        'fastSeek': fastSeek,
       };
 
   void applyJson(Map<String, Object?> j) {
@@ -153,6 +157,7 @@ class PlayerSettings {
     subtitleAutoLoad = j['subtitleAutoLoad'] as bool? ?? subtitleAutoLoad;
     hwdec = j['hwdec'] as String? ?? hwdec;
     scaleMode = j['scaleMode'] as String? ?? scaleMode;
+    fastSeek = j['fastSeek'] as bool? ?? fastSeek;
   }
 }
 

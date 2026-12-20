@@ -584,6 +584,12 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage>
             onPicked: (o) => _p.hwdec = o,
           ),
         ),
+        SwitchListTile(
+          title: const Text('快速定位'),
+          subtitle: const Text('降低精确度：跳转时对齐到关键帧，速度更快（同 Reex）；滑动/双击计算出的目标进度不变'),
+          value: _p.fastSeek,
+          onChanged: (v) => _update(() => _p.fastSeek = v),
+        ),
       ],
     );
   }

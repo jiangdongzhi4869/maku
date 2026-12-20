@@ -246,6 +246,8 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
       // Volume is controlled through the system media stream, keep mpv at 100%.
       await MakuMpv.instance.setProperty('volume', '100');
       await MakuMpv.instance.setProperty('options/hwdec', _p.hwdec);
+      // 快速定位 (like Reex): keyframe seeks for speed, lower precision.
+      await MakuMpv.instance.setProperty('options/hr-seek', _p.fastSeek ? 'no' : 'yes');
       // mpv built-in stats overlay (stats.lua): font_size 20 -> 22 (+1sp).
       await MakuMpv.instance.setProperty('options/script-opts', 'stats-font_size=22');
       await _applyVideoScale();
@@ -669,11 +671,16 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     _dragValue = _position;
   }
 
+  /// Horizontal swipe seek speed, matching Reex: 0.3 s of video per logical
+  /// pixel (= dp) of swipe, independent of the video duration.
+  /// Measured on K80 (adb swipe): 600px ≈ 42s, 300px ≈ 21s, 100px ≈ 5s in Reex.
+  static const double _kSeekSecondsPerDp = 0.3;
+
   void _onHorizontalDragUpdate(DragUpdateDetails d) {
     if (!_dragSeeking) return;
-    final width = MediaQuery.sizeOf(context).width;
     _seekDeltaX += d.primaryDelta ?? 0;
-    final target = (_seekStartPos + _seekDeltaX / width * _duration).clamp(0.0, _duration);
+    final target = (_seekStartPos + _seekDeltaX * _kSeekSecondsPerDp)
+        .clamp(0.0, _duration);
     setState(() => _dragValue = target);
     _showOsd(
       '${formatDuration(Duration(milliseconds: (target * 1000).round()))} / '
