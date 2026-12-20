@@ -29,7 +29,7 @@ class _PlayerPageState extends State<PlayerPage> {
   double _position = 0;
   double _duration = 0;
   double _speed = 1.0;
-  double _volume = 100;
+  double _volume = 100; // system media volume, percent 0..100
   bool _paused = true;
   bool _eof = false;
   bool _fileLoaded = false;
@@ -62,7 +62,7 @@ class _PlayerPageState extends State<PlayerPage> {
   double _seekStartPos = 0;
   double _seekDeltaX = 0;
   bool _verticalLeft = true;
-  double _brightness = 0.5;
+  double _brightness = 50; // screen brightness, percent 0..100
   double _speedBeforeLongPress = 1.0;
   bool _boosting = false;
   Timer? _saveTimer;
@@ -120,8 +120,9 @@ class _PlayerPageState extends State<PlayerPage> {
     MakuMpv.channel.setMethodCallHandler(_onMpvCall);
     MakuMpv.instance.setKeepScreenOn(true);
     MakuMpv.instance.getBrightness().then((v) {
-      if (mounted) _brightness = v.clamp(0.01, 1.0);
+      if (mounted) _brightness = v.clamp(0.0, 100.0);
     }).catchError((_) {});
+    _refreshVolume();
     if (_orientationKnown) _applyOrientation(_videoPortrait);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) => _saveState());
@@ -161,6 +162,8 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _start() async {
     try {
       await MakuMpv.instance.init();
+      // Volume is controlled through the system media stream, keep mpv at 100%.
+      await MakuMpv.instance.setProperty('volume', '100');
       await MakuMpv.instance.setProperty('options/hwdec', _p.hwdec);
       await _applyVideoScale();
       await _applySubtitleStyle();
@@ -234,8 +237,6 @@ class _PlayerPageState extends State<PlayerPage> {
               if (value is num) _duration = value.toDouble();
             case 'speed':
               if (value is num) _speed = value.toDouble();
-            case 'volume':
-              if (value is num) _volume = value.toDouble();
           }
         });
       case 'fileLoaded':
@@ -466,14 +467,18 @@ class _PlayerPageState extends State<PlayerPage> {
       _showOsd('恢复进度 ${formatDuration(Duration(milliseconds: (entry.position * 1000).round()))}');
     }
     if (s.restoreVolume && entry.volume != null) {
-      await MakuMpv.instance.setProperty('volume', entry.volume!.toStringAsFixed(1));
+      final state = await MakuMpv.instance
+          .setVolumePercent(entry.volume!.clamp(0.0, 100.0));
+      if (mounted) _volume = _volumePercent(state);
     }
     if (s.restoreSpeed && entry.speed != null && entry.speed! > 0) {
       await MakuMpv.instance.setProperty('speed', entry.speed!.toStringAsFixed(2));
     }
     if (s.restoreBrightness && entry.brightness != null) {
-      _brightness = entry.brightness!.clamp(0.01, 1.0);
-      await MakuMpv.instance.setBrightness(_brightness);
+      final b = entry.brightness!;
+      // Legacy history stored a 0..1 window-brightness fraction.
+      _brightness = (b > 0 && b < 1.0 ? b * 100.0 : b).clamp(0.0, 100.0);
+      await MakuMpv.instance.setBrightness(_brightness.roundToDouble());
     }
     if (entry.externalSubPath != null && entry.externalSubPath!.isNotEmpty) {
       _externalSubPath = entry.externalSubPath;
@@ -568,9 +573,48 @@ class _PlayerPageState extends State<PlayerPage> {
     MakuMpv.instance.seek(_dragValue);
   }
 
+  double _volumePercent(Map<String, int> s) {
+    final max = s['max'] ?? 0;
+    final min = s['min'] ?? 0;
+    final index = s['index'] ?? 0;
+    final span = max - min;
+    if (span <= 0) return 0;
+    return ((index - min) * 100.0 / span).clamp(0.0, 100.0);
+  }
+
+  Future<void> _refreshVolume() async {
+    try {
+      final state = await MakuMpv.instance.getVolume();
+      if (mounted) setState(() => _volume = _volumePercent(state));
+    } catch (_) {}
+  }
+
+  Future<void> _setSystemBrightness(double percent) async {
+    try {
+      final r = await MakuMpv.instance.setBrightness(percent.roundToDouble());
+      if (!mounted) return;
+      final p = r.percent.round();
+      _showOsd(r.system ? '亮度 $p%' : '亮度 $p%（未授权修改系统设置）');
+    } catch (_) {
+      if (mounted) _showOsd('亮度 ${percent.round()}%');
+    }
+  }
+
+  Future<void> _adjustSystemVolume(double delta) async {
+    try {
+      final state = await MakuMpv.instance.adjustVolume(delta);
+      if (!mounted) return;
+      setState(() => _volume = _volumePercent(state));
+      _showOsd('音量 ${_volume.round()}%');
+    } catch (_) {}
+  }
+
   void _onVerticalDragStart(DragStartDetails d) {
     final width = MediaQuery.sizeOf(context).width;
     _verticalLeft = d.localPosition.dx < width / 2;
+    if (!_verticalLeft && _p.verticalRightEnabled) {
+      MakuMpv.instance.beginVolumeAdjust().catchError((_) {});
+    }
   }
 
   void _onVerticalDragUpdate(DragUpdateDetails d) {
@@ -579,14 +623,11 @@ class _PlayerPageState extends State<PlayerPage> {
     final delta = -(d.primaryDelta ?? 0) / height;
     if (_verticalLeft) {
       if (!_p.verticalLeftEnabled) return;
-      _brightness = (_brightness + delta).clamp(0.01, 1.0);
-      MakuMpv.instance.setBrightness(_brightness);
-      _showOsd('亮度 ${(_brightness * 100).round()}%');
+      _brightness = (_brightness + delta * 100).clamp(0.0, 100.0);
+      _setSystemBrightness(_brightness);
     } else {
       if (!_p.verticalRightEnabled) return;
-      _volume = (_volume + delta * 100).clamp(0.0, 100.0);
-      MakuMpv.instance.setProperty('volume', _volume.toStringAsFixed(1));
-      _showOsd('音量 ${_volume.round()}');
+      _adjustSystemVolume(delta);
     }
   }
 

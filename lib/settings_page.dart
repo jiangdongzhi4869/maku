@@ -95,7 +95,8 @@ class _SettingsGroupPage extends StatefulWidget {
   State<_SettingsGroupPage> createState() => _SettingsGroupPageState();
 }
 
-class _SettingsGroupPageState extends State<_SettingsGroupPage> {
+class _SettingsGroupPageState extends State<_SettingsGroupPage>
+    with WidgetsBindingObserver {
   HistorySettings get _h => MakuStore.instance.settings;
   PlayerSettings get _p => MakuStore.instance.player;
   LibrarySettings get _lib => MakuStore.instance.library;
@@ -105,10 +106,33 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
   /// preview renders with the actual glyphs instead of the bundled MiSans.
   String? _customPreviewFamily;
 
+  /// null while the WRITE_SETTINGS check is still running.
+  bool? _canWriteSettings;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _checkWriteSettings();
     if (_usingCustomFont) _loadCustomPreviewFont();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkWriteSettings();
+  }
+
+  Future<void> _checkWriteSettings() async {
+    try {
+      final ok = await MakuMpv.instance.hasWriteSettings();
+      if (mounted) setState(() => _canWriteSettings = ok);
+    } catch (_) {}
   }
 
   bool get _usingCustomFont =>
@@ -616,6 +640,23 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
           value: _p.verticalLeftEnabled,
           onChanged: (v) => _update(() => _p.verticalLeftEnabled = v),
         ),
+        ListTile(
+          leading: const Icon(Icons.brightness_medium_outlined),
+          title: const Text('系统亮度控制权限'),
+          subtitle: const Text('「修改系统设置」权限用于调节手机实际亮度，百分比与系统亮度条一致；退出播放时恢复原来的自动亮度设置'),
+          trailing: Text(
+            _canWriteSettings == true ? '已授权' : '去授权',
+            style: _canWriteSettings == true
+                ? null
+                : TextStyle(color: Theme.of(context).colorScheme.primary),
+          ),
+          onTap: _canWriteSettings == true
+              ? null
+              : () async {
+                  await MakuMpv.instance.requestWriteSettings();
+                  await _checkWriteSettings();
+                },
+        ),
         SwitchListTile(
           title: const Text('右侧垂直滑动'),
           subtitle: const Text('调节音量'),
@@ -743,6 +784,11 @@ class _PermissionsPage extends StatelessWidget {
       '网络访问（INTERNET）',
       '用于播放网络视频直链、IPTV 播放列表，以及连接你自行添加的 SMB / FTP / WebDAV 网络源。网络请求只发往你指定的地址，Maku 不会上传本地视频或个人数据。',
     ),
+    (
+      Icons.brightness_medium_outlined,
+      '修改系统设置（WRITE_SETTINGS）',
+      '可选的特殊权限，仅用于在播放视频时滑动调节屏幕亮度时修改手机的实际亮度（按系统亮度百分比显示）。未授权时亮度只在本应用窗口内生效；可在「设置 → 手势 → 系统亮度控制权限」中开启。退出播放时会释放亮度控制并恢复原来的自动亮度状态。',
+    ),
   ];
 
   static const List<(IconData, String, String)> _storageEntries = [
@@ -843,7 +889,7 @@ class _PermissionsPage extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
             child: Text(
-              'Maku 是一款开源、本地优先的 Android 视频播放器。本页说明 Maku 会申请哪些系统权限、如何存储数据，以及在什么情况下访问网络。\n\n更新日期：2026 年 12 月 19 日',
+              'Maku 是一款开源、本地优先的 Android 视频播放器。本页说明 Maku 会申请哪些系统权限、如何存储数据，以及在什么情况下访问网络。\n\n更新日期：2026 年 12 月 20 日',
               style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.5),
             ),
           ),

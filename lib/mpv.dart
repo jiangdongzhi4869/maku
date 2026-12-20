@@ -97,6 +97,15 @@ class Track {
   }
 }
 
+/// Result of a brightness change: whether system brightness was changed and
+/// the actual screen brightness percentage afterwards.
+class BrightnessResult {
+  const BrightnessResult({required this.system, required this.percent});
+
+  final bool system;
+  final double percent;
+}
+
 /// Bridge to the Android libmpv engine (`maku/mpv` method channel).
 class MakuMpv {
   MakuMpv._();
@@ -129,13 +138,61 @@ class MakuMpv {
   Future<void> setKeepScreenOn(bool on) =>
       channel.invokeMethod<void>('setKeepScreenOn', {'on': on});
 
-  Future<void> setBrightness(double value) =>
-      channel.invokeMethod<void>('setBrightness', {'value': value});
+  /// Sets screen brightness in user-facing percent (0..100). Returns whether
+  /// the real system brightness was changed and the resulting actual percent.
+  Future<BrightnessResult> setBrightness(double percent) async {
+    final raw = await channel.invokeMethod<Map<Object?, Object?>>(
+      'setBrightness',
+      {'percent': percent},
+    );
+    return BrightnessResult(
+      system: raw?['system'] == true,
+      percent: (raw?['percent'] as num?)?.toDouble() ?? percent,
+    );
+  }
 
+  /// Releases the brightness override and restores auto-brightness if it was
+  /// enabled before the player changed the brightness.
   Future<void> resetBrightness() => channel.invokeMethod<void>('resetBrightness');
 
+  /// Current screen brightness in user-facing percent (0..100), matching the
+  /// system brightness slider.
   Future<double> getBrightness() async =>
-      (await channel.invokeMethod<double>('getBrightness')) ?? 0.5;
+      (await channel.invokeMethod<num>('getBrightness'))?.toDouble() ?? 50.0;
+
+  /// Whether the app may modify system settings (needed to change the real
+  /// screen brightness).
+  Future<bool> hasWriteSettings() async =>
+      (await channel.invokeMethod<bool>('hasWriteSettings')) ?? false;
+
+  /// Opens the system screen where the user can allow modifying system settings.
+  Future<void> requestWriteSettings() => channel.invokeMethod<void>('requestWriteSettings');
+
+  static Map<String, int> _intMap(Object? raw) {
+    if (raw is Map) {
+      return {
+        for (final e in raw.entries) '${e.key}': (e.value as num?)?.toInt() ?? 0,
+      };
+    }
+    return const {};
+  }
+
+  /// Current media (STREAM_MUSIC) volume as {index, max, min}.
+  Future<Map<String, int>> getVolume() async =>
+      _intMap(await channel.invokeMethod<Object?>('getVolume'));
+
+  /// Marks the start of a volume drag so the next adjustment reads the current
+  /// system volume instead of a stale cached value.
+  Future<void> beginVolumeAdjust() => channel.invokeMethod<void>('beginVolumeAdjust');
+
+  /// Adjusts system media volume by [delta] (fraction of the full volume
+  /// range, positive = louder). Returns the resulting {index, max, min}.
+  Future<Map<String, int>> adjustVolume(double delta) async =>
+      _intMap(await channel.invokeMethod<Object?>('adjustVolume', {'delta': delta}));
+
+  /// Sets media volume to [percent] (0..100). Returns {index, max, min}.
+  Future<Map<String, int>> setVolumePercent(double percent) async =>
+      _intMap(await channel.invokeMethod<Object?>('setVolumePercent', {'percent': percent}));
 
   Future<String?> storageGet(String key) =>
       channel.invokeMethod<String>('storageGet', {'key': key});

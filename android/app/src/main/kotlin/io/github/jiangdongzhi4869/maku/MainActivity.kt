@@ -3,11 +3,14 @@ package io.github.jiangdongzhi4869.maku
 import android.Manifest
 import android.app.PictureInPictureParams
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.hardware.display.DisplayManager
+import android.media.AudioManager
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -16,7 +19,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.util.Rational
+import android.view.Display
 import android.view.PixelCopy
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
@@ -26,6 +31,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class MainActivity : FlutterActivity() {
 
@@ -37,6 +43,18 @@ class MainActivity : FlutterActivity() {
     private var pendingFontResult: MethodChannel.Result? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("maku", MODE_PRIVATE) }
+
+    // Brightness: only used when we cannot write system settings. The value is
+    // a user-facing percentage (0..100).
+    private var windowBrightnessPercent: Double? = null
+
+    // System brightness state saved before the player switches auto-brightness
+    // to manual; restored when leaving the player.
+    private var savedBrightnessMode: Int? = null
+    private var savedBrightnessRaw: Int? = null
+
+    // Fractional accumulator for smooth system media volume dragging.
+    private var volumeAccum: Float = Float.NaN
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -143,34 +161,35 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "setBrightness" -> {
-                    val value = call.argument<Double>("value") ?: 1.0
-                    runOnUiThread {
-                        val lp = window.attributes
-                        lp.screenBrightness = value.toFloat().coerceIn(0.01f, 1f)
-                        window.attributes = lp
-                    }
-                    result.success(null)
+                    val percent = call.argument<Double>("percent") ?: 50.0
+                    result.success(setBrightnessPercent(percent))
                 }
                 "resetBrightness" -> {
-                    runOnUiThread {
-                        val lp = window.attributes
-                        lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                        window.attributes = lp
-                    }
+                    resetBrightness()
                     result.success(null)
                 }
                 "getBrightness" -> {
-                    val current = window.attributes.screenBrightness
-                    val value = if (current >= 0f) {
-                        current.toDouble()
-                    } else {
-                        android.provider.Settings.System.getInt(
-                            contentResolver,
-                            android.provider.Settings.System.SCREEN_BRIGHTNESS,
-                            128,
-                        ) / 255.0
-                    }
-                    result.success(value)
+                    result.success(getBrightnessPercent())
+                }
+                "hasWriteSettings" -> {
+                    result.success(Settings.System.canWrite(this))
+                }
+                "requestWriteSettings" -> {
+                    requestWriteSettings()
+                    result.success(null)
+                }
+                "getVolume" -> {
+                    result.success(volumeState())
+                }
+                "beginVolumeAdjust" -> {
+                    volumeAccum = Float.NaN
+                    result.success(null)
+                }
+                "adjustVolume" -> {
+                    result.success(adjustVolume(call.argument<Double>("delta") ?: 0.0))
+                }
+                "setVolumePercent" -> {
+                    result.success(setVolumePercent(call.argument<Double>("percent") ?: 100.0))
                 }
                 "release" -> {
                     engine.release()
@@ -446,6 +465,255 @@ class MainActivity : FlutterActivity() {
             ?: throw IllegalStateException("Cannot open selected file")
         input.use { ins -> out.outputStream().use { outs -> ins.copyTo(outs) } }
         return out.absolutePath
+    }
+
+    // ---- system brightness & media volume ----
+
+    private fun brightnessSettingMin(): Int {
+        val sys = android.content.res.Resources.getSystem()
+        val id = sys.getIdentifier("config_screenBrightnessSettingMinimum", "integer", "android")
+        return if (id != 0) sys.getInteger(id) else 1
+    }
+
+    private fun brightnessSettingMax(): Int {
+        val sys = android.content.res.Resources.getSystem()
+        val id = sys.getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android")
+        return if (id != 0) sys.getInteger(id) else 255
+    }
+
+    // Same HLG transfer as android.util.BrightnessUtils: the brightness
+    // setting is power-linear while the system slider / percent is
+    // user-perception (gamma) scaled.
+    private fun linearToGammaPercent(linear: Double): Double {
+        val l = linear.coerceIn(0.0, 1.0)
+        val gamma = if (l <= 0.0) 0.0
+        else if (l <= 1.0 / 12.0) kotlin.math.sqrt(l * 3.0)
+        else 0.17883277 * kotlin.math.ln(12.0 * l - 0.28466892) + 0.55991073
+        return (gamma * 100.0).coerceIn(0.0, 100.0)
+    }
+
+    private fun gammaPercentToLinear(percent: Double): Double {
+        val g = (percent / 100.0).coerceIn(0.0, 1.0)
+        return if (g <= 0.0) 0.0
+        else if (g <= 0.5) g * g / 3.0
+        else (kotlin.math.exp((g - 0.55991073) / 0.17883277) + 0.28466892) / 12.0
+    }
+
+    /** Current user-facing screen brightness percentage (0..100). */
+    private fun getBrightnessPercent(): Double {
+        windowBrightnessPercent?.let { return it }
+        if (Build.VERSION.SDK_INT >= 37) {
+            try {
+                val dm = applicationContext.getSystemService(DisplayManager::class.java)
+                val p = dm?.getBrightness(Display.DEFAULT_DISPLAY, DisplayManager.BRIGHTNESS_UNIT_PERCENTAGE)
+                if (p != null && p >= 0f && p <= 100f) return p.toDouble()
+            } catch (e: Exception) {
+                android.util.Log.i("maku", "getBrightness percent failed: $e")
+            }
+        }
+        return try {
+            val raw = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+            val min = brightnessSettingMin()
+            val max = brightnessSettingMax()
+            val linear = (raw - min).toDouble() / (max - min).coerceAtLeast(1)
+            linearToGammaPercent(linear)
+        } catch (_: Exception) {
+            50.0
+        }
+    }
+
+    /**
+     * Sets the real screen brightness. With WRITE_SETTINGS granted this changes
+     * the system brightness (percentage unit on Android 17+, raw setting on
+     * older releases) and temporarily switches auto-brightness to manual so
+     * the value sticks. Returns {system, percent}: whether system brightness
+     * was applied, and the resulting actual brightness percentage.
+     */
+    private fun setBrightnessPercent(percent: Double): Map<String, Any> {
+        val p = percent.coerceIn(0.0, 100.0)
+        if (Settings.System.canWrite(this)) {
+            try {
+                rememberBrightnessMode()
+                if (Build.VERSION.SDK_INT >= 37) {
+                    val dm = applicationContext.getSystemService(DisplayManager::class.java)
+                        ?: throw IllegalStateException("no DisplayManager")
+                    dm.setBrightness(
+                        Display.DEFAULT_DISPLAY,
+                        p.toFloat(),
+                        DisplayManager.BRIGHTNESS_UNIT_PERCENTAGE,
+                    )
+                } else {
+                    val min = brightnessSettingMin()
+                    val max = brightnessSettingMax()
+                    val linear = gammaPercentToLinear(p)
+                    val raw = (min + linear * (max - min)).roundToInt().coerceIn(min, max)
+                    Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, raw)
+                }
+                windowBrightnessPercent = null
+                clearWindowBrightnessOverride()
+                return mapOf("system" to true, "percent" to getBrightnessPercent())
+            } catch (e: Exception) {
+                android.util.Log.i("maku", "setBrightness system failed: $e")
+            }
+        }
+        applyWindowBrightness(p)
+        windowBrightnessPercent = p
+        return mapOf("system" to false, "percent" to p)
+    }
+
+    /** Saves the original brightness mode/value on first adjustment of a session. */
+    private fun rememberBrightnessMode() {
+        if (savedBrightnessMode != null) return
+        val mode = Settings.System.getInt(
+            contentResolver,
+            Settings.System.SCREEN_BRIGHTNESS_MODE,
+            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
+        )
+        val raw = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+        savedBrightnessMode = mode
+        savedBrightnessRaw = raw
+        if (mode == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC) {
+            Settings.System.putInt(
+                contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
+            )
+        }
+    }
+
+    /**
+     * Window brightness override fallback when WRITE_SETTINGS is not granted.
+     * Uses the percentage unit where the platform supports it (API 37.2+), so
+     * the system brightness slider shows the same value.
+     */
+    private fun applyWindowBrightness(percent: Double) {
+        val lp = window.attributes
+        var applied = false
+        try {
+            val unitField = WindowManager.LayoutParams::class.java.getField("screenBrightnessUnit")
+            val percentageUnit = DisplayManager::class.java
+                .getField("BRIGHTNESS_UNIT_PERCENTAGE").getInt(null)
+            unitField.setInt(lp, percentageUnit)
+            lp.screenBrightness = percent.toFloat().coerceIn(0f, 100f)
+            applied = true
+        } catch (_: Throwable) {
+        }
+        if (!applied) {
+            // Raw window brightness is power-linear while the percentage is
+            // user-perception gamma; convert so the screen actually matches.
+            lp.screenBrightness = gammaPercentToLinear(percent).toFloat().coerceIn(0.0f, 1f)
+        }
+        window.attributes = lp
+    }
+
+    private fun clearWindowBrightnessOverride() {
+        try {
+            val lp = window.attributes
+            if (lp.screenBrightness != WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) {
+                lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                window.attributes = lp
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Releases the brightness override when leaving the player and restores
+     * auto-brightness if it was on before the session started.
+     */
+    private fun resetBrightness() {
+        windowBrightnessPercent = null
+        clearWindowBrightnessOverride()
+        val mode = savedBrightnessMode
+        val raw = savedBrightnessRaw
+        savedBrightnessMode = null
+        savedBrightnessRaw = null
+        if (mode == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC) {
+            try {
+                if (Settings.System.canWrite(this)) {
+                    if (raw != null) {
+                        Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, raw)
+                    }
+                    Settings.System.putInt(
+                        contentResolver,
+                        Settings.System.SCREEN_BRIGHTNESS_MODE,
+                        Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC,
+                    )
+                }
+            } catch (e: Exception) {
+                android.util.Log.i("maku", "restore auto brightness failed: $e")
+            }
+        }
+    }
+
+    private fun requestWriteSettings() {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                    Uri.parse("package:$packageName"),
+                )
+            )
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS))
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun audioManager(): AudioManager =
+        getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    private fun streamMinVolume(am: AudioManager): Int =
+        if (Build.VERSION.SDK_INT >= 28) am.getStreamMinVolume(AudioManager.STREAM_MUSIC) else 0
+
+    /** Media stream volume state: index in [min..max]. */
+    private fun volumeState(): Map<String, Any> {
+        val am = audioManager()
+        return mapOf(
+            "index" to am.getStreamVolume(AudioManager.STREAM_MUSIC),
+            "max" to am.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+            "min" to streamMinVolume(am),
+        )
+    }
+
+    /** Drags media volume by a fraction of the full range, accumulating sub-step movement. */
+    private fun adjustVolume(deltaFraction: Double): Map<String, Any> {
+        val am = audioManager()
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val min = streamMinVolume(am)
+        if (volumeAccum.isNaN()) {
+            volumeAccum = am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
+        }
+        val span = (max - min).coerceAtLeast(1)
+        volumeAccum = (volumeAccum + (deltaFraction * span).toFloat())
+            .coerceIn(min.toFloat(), max.toFloat())
+        val target = volumeAccum.roundToInt().coerceIn(min, max)
+        try {
+            if (target != am.getStreamVolume(AudioManager.STREAM_MUSIC)) {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+            }
+        } catch (e: Exception) {
+            android.util.Log.i("maku", "setStreamVolume failed: $e")
+        }
+        return volumeState()
+    }
+
+    private fun setVolumePercent(percent: Double): Map<String, Any> {
+        val am = audioManager()
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val min = streamMinVolume(am)
+        val span = (max - min).coerceAtLeast(1)
+        val target = (min + percent.coerceIn(0.0, 100.0) / 100.0 * span)
+            .roundToInt().coerceIn(min, max)
+        try {
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        } catch (e: Exception) {
+            android.util.Log.i("maku", "setStreamVolume failed: $e")
+        }
+        volumeAccum = Float.NaN
+        return volumeState()
     }
 
     /** Enters Android picture-in-picture mode with the video's aspect ratio. */
