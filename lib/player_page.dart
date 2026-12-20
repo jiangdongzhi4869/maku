@@ -596,23 +596,20 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Future<void> _addSubtitleFile() async {
-    final wasPlaying = !_paused;
     try {
-      final path = await MakuMpv.instance.pickSubtitle();
-      // The picker may make the system pause / steal focus; if playback was
-      // running before opening it, keep it running afterwards.
-      if (wasPlaying && _paused) {
-        await MakuMpv.instance.setPause(false);
+      // Pause the video before opening the external subtitle picker, so it
+      // doesn't keep playing in the background while choosing a file.
+      // Picking a built-in track in the list above never pauses playback.
+      if (!_paused) {
+        await MakuMpv.instance.setPause(true);
       }
+      final path = await MakuMpv.instance.pickSubtitle();
       if (path == null || path.isEmpty) return;
       _externalSubPath = path;
       await MakuMpv.instance.command(['sub-add', path, 'select']);
       await Future<void>.delayed(const Duration(milliseconds: 400));
       await _refreshTracks();
       _saveState();
-      if (wasPlaying && _paused) {
-        await MakuMpv.instance.setPause(false);
-      }
       if (mounted) _showOsd('已加载字幕 ${path.split('/').last}');
     } catch (e) {
       if (mounted) _showOsd('加载字幕失败：$e');

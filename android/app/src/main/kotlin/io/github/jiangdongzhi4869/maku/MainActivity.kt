@@ -33,6 +33,7 @@ class MainActivity : FlutterActivity() {
     private var mpvEngine: MpvEngine? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingSubtitleResult: MethodChannel.Result? = null
+    private var subtitlePickerOrientation: Int? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("maku", MODE_PRIVATE) }
 
@@ -310,8 +311,11 @@ class MainActivity : FlutterActivity() {
             return
         }
         pendingSubtitleResult = result
-        // Keep the current orientation: rotating for the picker would destroy
-        // and recreate the video surface and interrupt playback.
+        // The system picker is laid out for portrait; show it upright and
+        // restore the player's orientation (including reverse landscape)
+        // when it returns.
+        subtitlePickerOrientation = requestedOrientation
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
@@ -335,6 +339,9 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_SUBTITLE_PICK) return
+        requestedOrientation =
+            subtitlePickerOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        subtitlePickerOrientation = null
         val result = pendingSubtitleResult
         pendingSubtitleResult = null
         val uri = data?.data
