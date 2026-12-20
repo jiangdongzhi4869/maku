@@ -752,6 +752,120 @@ class _HomePageState extends State<HomePage> {
     if (mounted) setState(() {});
   }
 
+  /// Long-press dialog: full filename, playback info and a delete action.
+  Future<void> _showVideoInfo(VideoItem v) async {
+    final entry = MakuStore.instance.history[v.path];
+    final totalSec = v.durationMs ~/ 1000;
+    String watchText;
+    if (entry == null || (entry.position <= 0 && entry.updatedAt == 0)) {
+      watchText = '未观看';
+    } else {
+      final watched = entry.position.floor().clamp(0, totalSec > 0 ? totalSec : 1 << 30);
+      watchText = totalSec > 0
+          ? '${_clock(watched)} / ${_clock(totalSec)}（${(watched / totalSec * 100).clamp(0, 100).round()}%）'
+          : _clock(watched);
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        Widget row(String label, String value) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 72,
+                    child: Text(
+                      label,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  Expanded(child: Text(value, style: theme.textTheme.bodyMedium)),
+                ],
+              ),
+            );
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.9),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+                    child: SelectableText(v.name, style: theme.textTheme.titleMedium),
+                  ),
+                  row('时长', formatDuration(Duration(milliseconds: v.durationMs))),
+                  row('大小', formatBytes(v.sizeBytes)),
+                  row(
+                    '分辨率',
+                    v.width > 0 && v.height > 0 ? '${v.width}x${v.height}' : '未知',
+                  ),
+                  row('观看进度', watchText),
+                  row('文件路径', v.path),
+                  const Divider(height: 20),
+                  ListTile(
+                    leading: Icon(Icons.delete_outline, color: theme.colorScheme.error),
+                    title: Text('删除视频', style: TextStyle(color: theme.colorScheme.error)),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _confirmDeleteVideo(v);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _confirmDeleteVideo(VideoItem v) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除视频'),
+        content: Text('确定删除“${v.name}”？\n视频文件将从设备存储中移除。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('删除')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final deleted = await MakuMpv.instance.deleteVideo(v.path);
+      if (!deleted) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('删除失败：无法删除该文件')),
+          );
+        }
+        return;
+      }
+      await MakuStore.instance.removeHistory(v.path);
+      if (_lib.favorites.remove(v.path)) await MakuStore.instance.saveLibrary();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已删除 ${v.name}')),
+      );
+      _refresh();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('删除失败：$e')),
+        );
+      }
+    }
+  }
+
   Widget _recentCard(BuildContext context, VideoItem v, List<VideoItem> all) {
     final cs = Theme.of(context).colorScheme;
     const width = 112.0;
@@ -828,6 +942,7 @@ class _HomePageState extends State<HomePage> {
         // keep its real aspect ratio.
         return InkWell(
           onTap: () => _openPlayer(v, all),
+          onLongPress: () => _showVideoInfo(v),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Row(
@@ -961,6 +1076,7 @@ class _HomePageState extends State<HomePage> {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => _openPlayer(v, all),
+        onLongPress: () => _showVideoInfo(v),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final starTop =

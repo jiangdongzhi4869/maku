@@ -182,6 +182,17 @@ class MainActivity : FlutterActivity() {
                     call.argument<Double>("position") ?: 0.5,
                     result,
                 )
+                "deleteVideo" -> {
+                    val path = call.argument<String>("path") ?: ""
+                    Thread {
+                        try {
+                            val ok = VideoStore.deleteVideo(applicationContext, path)
+                            mainHandler.post { result.success(ok) }
+                        } catch (e: Exception) {
+                            mainHandler.post { result.error("delete_failed", e.message ?: "$e", null) }
+                        }
+                    }.start()
+                }
                 "hasAllFilesAccess" -> {
                     result.success(
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

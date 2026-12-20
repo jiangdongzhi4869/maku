@@ -185,6 +185,11 @@ class MakuMpv {
         'position': position,
       });
 
+  /// Deletes the video file at [path] from shared storage. Returns true when
+  /// the file was removed.
+  Future<bool> deleteVideo(String path) async =>
+      (await channel.invokeMethod<bool>('deleteVideo', {'path': path})) ?? false;
+
   /// Whether the app holds "All files access" (needed for the .nomedia scan).
   Future<bool> hasAllFilesAccess() async =>
       (await channel.invokeMethod<bool>('hasAllFilesAccess')) ?? true;

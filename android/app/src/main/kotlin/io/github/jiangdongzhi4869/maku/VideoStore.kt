@@ -3,6 +3,7 @@ package io.github.jiangdongzhi4869.maku
 import android.content.ContentUris
 import android.content.Context
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
@@ -73,6 +74,57 @@ object VideoStore {
             out.addAll(scanNoMediaDirs(known))
         }
         return out
+    }
+
+    /**
+     * Deletes the video file at [path]. Tries the MediaStore entry first so
+     * the media database stays in sync, then falls back to deleting the file
+     * directly (works with "All files access") and rescanning. Returns true
+     * only when the file is really gone afterwards.
+     */
+    fun deleteVideo(context: Context, path: String): Boolean {
+        if (path.isBlank()) return false
+        val resolver = context.contentResolver
+        val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        var deleted = false
+        try {
+            var mediaUri: android.net.Uri? = null
+            resolver.query(
+                collection,
+                arrayOf(MediaStore.Video.Media._ID),
+                "${MediaStore.Video.Media.DATA}=?",
+                arrayOf(path),
+                null,
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    mediaUri = ContentUris.withAppendedId(collection, c.getLong(0))
+                }
+            }
+            val uri = mediaUri
+            if (uri != null) {
+                deleted = try {
+                    resolver.delete(uri, null, null) > 0
+                } catch (_: SecurityException) {
+                    false
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        } catch (_: Exception) {
+        }
+        val file = File(path)
+        if (file.exists()) {
+            val ok = try {
+                file.delete()
+            } catch (_: Exception) {
+                false
+            }
+            if (ok) {
+                deleted = true
+                runCatching { MediaScannerConnection.scanFile(context, arrayOf(path), null, null) }
+            }
+        }
+        return deleted && !file.exists()
     }
 
     /**
