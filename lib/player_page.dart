@@ -73,6 +73,14 @@ class _PlayerPageState extends State<PlayerPage> {
   // Video transform: horizontal mirror and portrait flag (hides the rotate
   // button for portrait videos).
   bool _mirrored = false;
+  // Flutter texture showing mpv output (like Reex): scales with the Flutter
+  // scene during rotation / PiP resizes without native surface recreation.
+  int? _textureId;
+  int _texW = 0;
+  int _texH = 0;
+  int _layoutPhysW = 0;
+  int _layoutPhysH = 0;
+  Timer? _resizeTimer;
   // Frozen frame shown over the video surface while it is being recreated
   // around the subtitle picker / orientation change.
   String? _coverPath;
@@ -159,8 +167,66 @@ class _PlayerPageState extends State<PlayerPage> {
     if (uiPortrait != _videoPortrait) _applyOrientation(_videoPortrait);
   }
 
+  /// Creates the Flutter texture that mpv renders into. Must happen before
+  /// mpv is initialised so the engine attaches it and loads into it.
+  Future<void> _ensureTexture() async {
+    if (_textureId != null) return;
+    final size = MediaQuery.sizeOf(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    var w = (size.width * dpr).round();
+    var h = (size.height * dpr).round();
+    if (w < 64 || h < 64) {
+      w = 1280;
+      h = 720;
+    }
+    w = w.clamp(64, 4096) & ~1;
+    h = h.clamp(64, 4096) & ~1;
+    _layoutPhysW = w;
+    _layoutPhysH = h;
+    final id = await MakuMpv.instance.createVideoTexture(w, h);
+    _texW = w;
+    _texH = h;
+    if (mounted) setState(() => _textureId = id);
+  }
+
+  /// Updates the mpv texture buffer to match the player layout. While a PiP
+  /// window is being dragged/resized (same aspect ratio) Flutter scales the
+  /// existing texture and the buffer is updated once resizing settles; when
+  /// the aspect changes (entering/exiting PiP) the buffer is updated at once.
+  void _onLayoutSize(Size size, double dpr) {
+    var w = (size.width * dpr).round();
+    var h = (size.height * dpr).round();
+    if (w < 64 || h < 64) return;
+    w = w.clamp(64, 4096) & ~1;
+    h = h.clamp(64, 4096) & ~1;
+    if (w == _layoutPhysW && h == _layoutPhysH) return;
+    final aspectChanged = _layoutPhysW > 0 &&
+        _layoutPhysH > 0 &&
+        ((w / _layoutPhysW) - (h / _layoutPhysH)).abs() > 0.04;
+    _layoutPhysW = w;
+    _layoutPhysH = h;
+    _resizeTimer?.cancel();
+    final delay = (_inPip && !aspectChanged) ? 200 : 0;
+    _resizeTimer = Timer(Duration(milliseconds: delay), () {
+      if (mounted) _applyTextureSize(_layoutPhysW, _layoutPhysH);
+    });
+  }
+
+  Future<void> _applyTextureSize(int w, int h) async {
+    if (_textureId == null) return;
+    if (w == _texW && h == _texH) return;
+    setState(() {
+      _texW = w;
+      _texH = h;
+    });
+    try {
+      await MakuMpv.instance.resizeVideoTexture(w, h);
+    } catch (_) {}
+  }
+
   Future<void> _start() async {
     try {
+      await _ensureTexture();
       await MakuMpv.instance.init();
       // Volume is controlled through the system media stream, keep mpv at 100%.
       await MakuMpv.instance.setProperty('volume', '100');
@@ -280,6 +346,7 @@ class _PlayerPageState extends State<PlayerPage> {
     _saveTimer?.cancel();
     _startFallbackTimer?.cancel();
     _skipFailedTimer?.cancel();
+    _resizeTimer?.cancel();
     _saveState();
     _hideTimer?.cancel();
     _osdTimer?.cancel();
@@ -1191,6 +1258,7 @@ class _PlayerPageState extends State<PlayerPage> {
         if (mounted) _start();
       });
     }
+    _onLayoutSize(screen, MediaQuery.devicePixelRatioOf(context));
     final max = _duration > 0 ? _duration : 1.0;
     final shownPos = _dragSeeking ? _dragValue : _position.clamp(0.0, max);
     return Scaffold(
@@ -1198,11 +1266,28 @@ class _PlayerPageState extends State<PlayerPage> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          AndroidView(
-            viewType: 'maku/mpv_view',
-            creationParams: const <String, Object?>{},
-            creationParamsCodec: const StandardMessageCodec(),
-          ),
+          if (_textureId != null)
+            Positioned.fill(
+              child: ColoredBox(
+                color: Colors.black,
+                // Keep the video texture's aspect ratio even when the Flutter
+                // window has a different shape (e.g. a 16:9 PiP window showing
+                // a 20:9 fullscreen buffer during PiP entry/resize/exit).
+                child: FittedBox(
+                  fit: BoxFit.contain,
+                  child: SizedBox(
+                    width: _texW > 0 ? _texW.toDouble() : 16,
+                    height: _texH > 0 ? _texH.toDouble() : 9,
+                    child: Texture(
+                      textureId: _textureId!,
+                      filterQuality: FilterQuality.low,
+                    ),
+                  ),
+                ),
+              ),
+            )
+          else
+            const Positioned.fill(child: ColoredBox(color: Colors.black)),
           if (_coverPath != null)
             Positioned.fill(
               child: IgnorePointer(

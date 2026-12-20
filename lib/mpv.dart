@@ -202,6 +202,23 @@ class MakuMpv {
 
   Future<void> release() => channel.invokeMethod<void>('release');
 
+  /// Creates a Flutter texture backed by an Android SurfaceTexture and attaches
+  /// it to mpv as the video output surface. Returns the Flutter texture id.
+  Future<int> createVideoTexture(int width, int height) async =>
+      (await channel.invokeMethod<int>('createVideoTexture', {
+        'width': width,
+        'height': height,
+      })) ??
+      0;
+
+  /// Updates the video texture buffer size and mpv's surface size (physical
+  /// pixels) after a window resize / rotation / PiP transition.
+  Future<void> resizeVideoTexture(int width, int height) =>
+      channel.invokeMethod<void>('resizeVideoTexture', {
+        'width': width,
+        'height': height,
+      });
+
   /// Opens the system document picker and copies the chosen subtitle file to
   /// the app cache. Returns the local path, or null if the user cancelled.
   Future<String?> pickSubtitle() => channel.invokeMethod<String>('pickSubtitle');

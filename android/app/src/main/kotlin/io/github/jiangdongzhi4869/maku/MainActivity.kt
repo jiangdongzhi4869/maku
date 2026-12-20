@@ -22,11 +22,12 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Rational
 import android.view.Display
-import android.view.PixelCopy
+import android.view.Surface
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.view.TextureRegistry
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -56,6 +57,13 @@ class MainActivity : FlutterActivity() {
     // Fractional accumulator for smooth system media volume dragging.
     private var volumeAccum: Float = Float.NaN
 
+    // Video is rendered into a Flutter texture (SurfaceTexture) rather than a
+    // platform SurfaceView, like Reex: the Flutter compositor scales it during
+    // rotations and PiP resizes without recreating native surfaces.
+    private var textureRegistry: TextureRegistry? = null
+    private var videoTextureEntry: TextureRegistry.SurfaceTextureEntry? = null
+    private var videoTextureSurface: Surface? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
@@ -64,6 +72,7 @@ class MainActivity : FlutterActivity() {
 
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "maku/mpv")
         this.channel = channel
+        textureRegistry = flutterEngine.renderer
 
         engine.onProperty = { name, value ->
             mainHandler.post { channel.invokeMethod("property", mapOf("name" to name, "value" to value)) }
@@ -193,6 +202,19 @@ class MainActivity : FlutterActivity() {
                 }
                 "release" -> {
                     engine.release()
+                    releaseVideoTexture()
+                    result.success(null)
+                }
+                "createVideoTexture" -> createVideoTexture(
+                    call.argument<Int>("width") ?: 1280,
+                    call.argument<Int>("height") ?: 720,
+                    result,
+                )
+                "resizeVideoTexture" -> {
+                    resizeVideoTexture(
+                        call.argument<Int>("width") ?: 0,
+                        call.argument<Int>("height") ?: 0,
+                    )
                     result.success(null)
                 }
                 "listVideos" -> listVideos(result, call.argument<Boolean>("includeNoMedia") ?: false)
@@ -740,85 +762,112 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /**
-     * Captures the current video surface to a cache JPEG so Flutter can keep
-     * showing the last frame while the SurfaceView is destroyed/recreated
-     * around the external subtitle picker.
-     */
-    private fun captureCover(result: MethodChannel.Result) {
-        val view = mpvEngine?.surfaceView
-        if (view == null || view.width <= 0 || view.height <= 0) {
-            result.success(null)
+    // ---- texture based video surface (for PiP / rotation stability) ----
+
+    private fun createVideoTexture(width: Int, height: Int, result: MethodChannel.Result) {
+        val registry = textureRegistry
+        if (registry == null) {
+            result.error("no_registry", "Flutter texture registry unavailable", null)
             return
         }
-        val bitmap = try {
-            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        } catch (_: Exception) {
-            result.success(null)
-            return
-        }
+        releaseVideoTexture()
         try {
-            PixelCopy.request(view, bitmap, { copyResult ->
-                if (copyResult != PixelCopy.SUCCESS) {
-                    bitmap.recycle()
-                    result.success(null)
-                    return@request
-                }
-                Thread {
-                    try {
-                        val dir = File(cacheDir, "cover").apply { mkdirs() }
-                        val old = dir.listFiles()
-                        val out = File(dir, "cover_${System.currentTimeMillis()}.jpg")
-                        out.outputStream().use { o ->
-                            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, o)
-                        }
-                        bitmap.recycle()
-                        old?.forEach { if (it != out) runCatching { it.delete() } }
-                        mainHandler.post { result.success(out.absolutePath) }
-                    } catch (_: Exception) {
-                        runCatching { bitmap.recycle() }
-                        mainHandler.post { result.success(null) }
-                    }
-                }.start()
-            }, mainHandler)
-        } catch (_: Exception) {
-            bitmap.recycle()
-            result.success(null)
+            val w = width.coerceIn(64, 4096)
+            val h = height.coerceIn(64, 4096)
+            val entry = registry.createSurfaceTexture()
+            entry.surfaceTexture().setDefaultBufferSize(w, h)
+            val surface = Surface(entry.surfaceTexture())
+            videoTextureEntry = entry
+            videoTextureSurface = surface
+            mpvEngine?.setSurfaceSize(w, h)
+            mpvEngine?.attachSurface(surface)
+            android.util.Log.i("maku", "createVideoTexture id=${entry.id()} ${w}x$h")
+            result.success(entry.id())
+        } catch (e: Exception) {
+            releaseVideoTexture()
+            result.error("texture_failed", e.message ?: "$e", null)
         }
     }
 
-    /** Saves the current video frame (as shown, subtitles included) as PNG into Pictures/Maku. */
+    private fun resizeVideoTexture(width: Int, height: Int) {
+        val entry = videoTextureEntry ?: return
+        if (width <= 0 || height <= 0) return
+        val w = width.coerceIn(64, 4096)
+        val h = height.coerceIn(64, 4096)
+        try {
+            entry.surfaceTexture().setDefaultBufferSize(w, h)
+            mpvEngine?.setSurfaceSize(w, h)
+            android.util.Log.i("maku", "resizeVideoTexture ${w}x$h")
+        } catch (e: Exception) {
+            android.util.Log.i("maku", "resizeVideoTexture failed: $e")
+        }
+    }
+
+    private fun releaseVideoTexture() {
+        try {
+            videoTextureSurface?.release()
+        } catch (_: Exception) {
+        }
+        try {
+            videoTextureEntry?.release()
+        } catch (_: Exception) {
+        }
+        videoTextureSurface = null
+        videoTextureEntry = null
+    }
+
+    /**
+     * Captures the current frame to a cache JPEG so Flutter can keep showing
+     * it while the activity rotates around the external subtitle picker.
+     */
+    private fun captureCover(result: MethodChannel.Result) {
+        val engine = mpvEngine
+        if (engine == null) {
+            result.success(null)
+            return
+        }
+        val dir = File(cacheDir, "cover").apply { mkdirs() }
+        val out = File(dir, "cover_${System.currentTimeMillis()}.jpg")
+        Thread {
+            try {
+                val bitmap = engine.captureRawScreenshot("subtitles")
+                if (bitmap != null) {
+                    out.outputStream().use { o ->
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 90, o)
+                    }
+                    bitmap.recycle()
+                    dir.listFiles()?.forEach { if (it != out) runCatching { it.delete() } }
+                    mainHandler.post { result.success(out.absolutePath) }
+                } else {
+                    mainHandler.post { result.success(null) }
+                }
+            } catch (_: Exception) {
+                runCatching { out.delete() }
+                mainHandler.post { result.success(null) }
+            }
+        }.start()
+    }
+
+    /** Saves the current video frame (subtitles included) as PNG into Pictures/Maku. */
     private fun takeScreenshot(result: MethodChannel.Result) {
-        val view = mpvEngine?.surfaceView
-        if (view == null || view.width <= 0 || view.height <= 0) {
+        val engine = mpvEngine
+        if (engine == null) {
             result.error("no_engine", "Player is not ready", null)
             return
         }
-        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        try {
-            PixelCopy.request(view, bitmap, { copyResult ->
-                if (copyResult != PixelCopy.SUCCESS) {
-                    bitmap.recycle()
-                    result.error("screenshot_failed", "PixelCopy error $copyResult", null)
-                    return@request
-                }
+        Thread {
+            try {
+                val bitmap = engine.captureRawScreenshot("subtitles")
+                    ?: throw IllegalStateException("mpv screenshot failed")
                 val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
                 val name = "Maku_$stamp.png"
-                Thread {
-                    try {
-                        val saved = saveBitmapToGallery(bitmap, name)
-                        bitmap.recycle()
-                        mainHandler.post { result.success(saved) }
-                    } catch (e: Exception) {
-                        bitmap.recycle()
-                        mainHandler.post { result.error("screenshot_failed", e.message, null) }
-                    }
-                }.start()
-            }, mainHandler)
-        } catch (e: Exception) {
-            bitmap.recycle()
-            result.error("screenshot_failed", e.message, null)
-        }
+                val saved = saveBitmapToGallery(bitmap, name)
+                bitmap.recycle()
+                mainHandler.post { result.success(saved) }
+            } catch (e: Exception) {
+                mainHandler.post { result.error("screenshot_failed", e.message ?: "$e", null) }
+            }
+        }.start()
     }
 
     private fun saveBitmapToGallery(bitmap: Bitmap, name: String): String {

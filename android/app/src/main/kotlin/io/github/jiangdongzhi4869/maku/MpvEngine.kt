@@ -7,6 +7,8 @@ import android.util.Log
 import android.view.Surface
 import android.view.SurfaceView
 import dev.jdtech.mpv.MPVLib
+import dev.jdtech.mpv.MpvNode
+import dev.jdtech.mpv.commandNode
 import dev.jdtech.mpv.getPropertyNode
 import java.io.File
 
@@ -19,6 +21,8 @@ import java.io.File
 class MpvEngine(private val context: Context) {
     private var mpv: MPVLib? = null
     private var surface: Surface? = null
+    private var surfaceWidth: Int = 0
+    private var surfaceHeight: Int = 0
     private var pendingPath: String? = null
     private var pendingUserAgent: String = ""
     private var pendingReferrer: String = ""
@@ -112,7 +116,10 @@ class MpvEngine(private val context: Context) {
         lib.observeProperty("track-list", MPVLib.MpvFormat.MPV_FORMAT_NONE)
 
         mpv = lib
-        surface?.let { lib.attachSurface(it) }
+        surface?.let {
+            lib.attachSurface(it)
+            applySurfaceSize(lib)
+        }
         if (surface != null) pendingPath?.let { startLoad(it) }
     }
 
@@ -171,16 +178,23 @@ class MpvEngine(private val context: Context) {
         surface = s
         val lib = mpv ?: return
         lib.attachSurface(s)
+        applySurfaceSize(lib)
         val pending = pendingPath
         if (pending != null) {
             startLoad(pending)
         } else {
-            // The SurfaceView was recreated (e.g. back from the file picker)
-            // while a file is already loaded: keep playing where we are instead
-            // of reloading the file. Re-selecting the video track makes mpv
-            // rebuild its video output on the new surface.
+            // The surface was replaced while a file is already loaded: keep
+            // playing where we are instead of reloading the file. Re-selecting
+            // the video track makes mpv rebuild its video output on the new
+            // surface.
             lib.setPropertyString("vid", "no")
             lib.setPropertyString("vid", "auto")
+        }
+    }
+
+    private fun applySurfaceSize(lib: MPVLib) {
+        if (surfaceWidth > 0 && surfaceHeight > 0) {
+            lib.setPropertyString("android-surface-size", "${surfaceWidth}x${surfaceHeight}")
         }
     }
 
@@ -251,12 +265,67 @@ class MpvEngine(private val context: Context) {
     /** Tells mpv the current surface size (pixels); required for correct scaling and OSD/subtitle layout. */
     fun setSurfaceSize(width: Int, height: Int) {
         if (width > 0 && height > 0) {
-            mpv?.setPropertyString("android-surface-size", "${width}x${height}")
+            surfaceWidth = width
+            surfaceHeight = height
+            val lib = mpv ?: return
+            applySurfaceSize(lib)
             // While playing mpv keeps painting new frames, but when paused the
             // resized surface would show a stale, torn frame after a rotation
             // (portrait <-> landscape). Force a redraw of the paused frame once
             // the new surface size has been applied.
             if (paused) schedulePausedRedraw()
+        }
+    }
+
+    /**
+     * Captures the current frame (video + subtitles) through mpv's raw
+     * screenshot command and converts it to an ARGB Bitmap. This libmpv build
+     * has no image encoders, so `screenshot-to-file` cannot be used.
+     */
+    fun captureRawScreenshot(mode: String = "subtitles"): android.graphics.Bitmap? {
+        val lib = mpv ?: return null
+        return try {
+            val node = lib.commandNode(MpvNode.command("screenshot-raw", mode))
+            val map = node.map ?: return null
+            val w = map["w"]?.long?.toInt() ?: 0
+            val h = map["h"]?.long?.toInt() ?: 0
+            val stride = map["stride"]?.long?.toInt() ?: 0
+            val format = map["format"]?.string ?: ""
+            val pixels = map["data"]?.bytes ?: map["pixels"]?.bytes
+            Log.i("maku", "screenshot-raw ${w}x$h stride=$stride fmt=$format bytes=${pixels?.size}")
+            if (w <= 0 || h <= 0 || stride <= 0 || pixels == null) return null
+            val bmp = android.graphics.Bitmap.createBitmap(
+                w, h, android.graphics.Bitmap.Config.ARGB_8888,
+            )
+            val row = IntArray(w)
+            val bpp = if (format == "bgr0" || format == "rgb0" || format == "rgba" || format == "bgra" || format == "argb") 4 else 0
+            if (bpp == 0) {
+                bmp.recycle()
+                return null
+            }
+            for (y in 0 until h) {
+                val base = y * stride
+                for (x in 0 until w) {
+                    val i = base + x * 4
+                    val c0 = pixels[i].toInt() and 0xFF
+                    val c1 = pixels[i + 1].toInt() and 0xFF
+                    val c2 = pixels[i + 2].toInt() and 0xFF
+                    val c3 = pixels[i + 3].toInt() and 0xFF
+                    row[x] = when (format) {
+                        "bgr0" -> (0xFF shl 24) or (c2 shl 16) or (c1 shl 8) or c0
+                        "rgb0" -> (0xFF shl 24) or (c0 shl 16) or (c1 shl 8) or c2
+                        "rgba" -> (c3 shl 24) or (c0 shl 16) or (c1 shl 8) or c2
+                        "bgra" -> (c3 shl 24) or (c2 shl 16) or (c1 shl 8) or c0
+                        "argb" -> (c0 shl 24) or (c1 shl 16) or (c2 shl 8) or c3
+                        else -> 0xFF000000.toInt()
+                    }
+                }
+                bmp.setPixels(row, 0, w, 0, y, w, 1)
+            }
+            bmp
+        } catch (e: Exception) {
+            Log.i("maku", "captureRawScreenshot failed: $e")
+            null
         }
     }
 
@@ -347,5 +416,7 @@ class MpvEngine(private val context: Context) {
         }
         surface = null
         pendingPath = null
+        surfaceWidth = 0
+        surfaceHeight = 0
     }
 }
