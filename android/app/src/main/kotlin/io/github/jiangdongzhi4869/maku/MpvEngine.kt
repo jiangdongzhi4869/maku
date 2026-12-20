@@ -171,7 +171,17 @@ class MpvEngine(private val context: Context) {
         surface = s
         val lib = mpv ?: return
         lib.attachSurface(s)
-        pendingPath?.let { startLoad(it) }
+        val pending = pendingPath
+        if (pending != null) {
+            startLoad(pending)
+        } else {
+            // The SurfaceView was recreated (e.g. back from the file picker)
+            // while a file is already loaded: keep playing where we are instead
+            // of reloading the file. Re-selecting the video track makes mpv
+            // rebuild its video output on the new surface.
+            lib.setPropertyString("vid", "no")
+            lib.setPropertyString("vid", "auto")
+        }
     }
 
     fun detachSurface() {
@@ -209,6 +219,10 @@ class MpvEngine(private val context: Context) {
 
     private fun startLoad(path: String) {
         val lib = mpv ?: return
+        // The load is now handed to mpv: re-attaching a recreated SurfaceView
+        // (e.g. returning from the subtitle file picker) must not reload the
+        // current file from the start.
+        pendingPath = null
         applyHttpOptions(lib, pendingUserAgent, pendingReferrer)
         lib.command(arrayOf("loadfile", path))
         paused = false

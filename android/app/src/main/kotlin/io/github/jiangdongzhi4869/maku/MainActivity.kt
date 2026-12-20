@@ -310,8 +310,8 @@ class MainActivity : FlutterActivity() {
             return
         }
         pendingSubtitleResult = result
-        // The system picker is laid out for portrait; show it upright, then restore landscape.
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        // Keep the current orientation: rotating for the picker would destroy
+        // and recreate the video surface and interrupt playback.
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
@@ -335,7 +335,6 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_SUBTITLE_PICK) return
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val result = pendingSubtitleResult
         pendingSubtitleResult = null
         val uri = data?.data
