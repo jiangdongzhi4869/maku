@@ -54,6 +54,9 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _inPip = false;
   // Last whole second persisted while in PiP (saves roughly once per second).
   int _lastPipSaveSecond = -1;
+  // mpv stats overlay page currently shown: 0 hidden, 1 general, 2 frame
+  // timing, 3 cache (input cache).
+  int _statsPage = 0;
   Timer? _hideTimer;
   String? _osd;
   Timer? _osdTimer;
@@ -339,6 +342,11 @@ class _PlayerPageState extends State<PlayerPage> {
         _hideTimer?.cancel();
         _osdTimer?.cancel();
         _lastPipSaveSecond = -1;
+        if (inPip && _statsPage != 0) {
+          // The stats overlay is unreadable in a tiny PiP window.
+          _statsPage = 0;
+          MakuMpv.instance.command(['script-binding', 'stats/display-stats-toggle']);
+        }
         setState(() {
           _inPip = inPip;
           if (inPip) {
@@ -460,6 +468,7 @@ class _PlayerPageState extends State<PlayerPage> {
     _hideTimer?.cancel();
     _osdTimer?.cancel();
     _skipFailedTimer?.cancel();
+    final statsWasOn = _statsPage != 0;
     setState(() {
       _index = i;
       _fileLoaded = false;
@@ -480,9 +489,13 @@ class _PlayerPageState extends State<PlayerPage> {
       _videoDw = 0;
       _videoDh = 0;
       _controlsVisible = true;
+      _statsPage = 0;
     });
     _applyOrientationIfNeeded();
     try {
+      if (statsWasOn) {
+        await MakuMpv.instance.command(['script-binding', 'stats/display-stats-toggle']);
+      }
       await MakuMpv.instance.setProperty('sub-delay', '0.00');
       await MakuMpv.instance.setProperty('audio-delay', '0.00');
       await MakuMpv.instance.setProperty('options/glsl-shaders', '');
@@ -1193,6 +1206,26 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
+  /// Toggles mpv's built-in stats overlay (stats.lua):
+  /// page 1 general, page 2 frame timing, page 3 cache info.
+  Future<void> _toggleStats(int page) async {
+    final prev = _statsPage;
+    final next = prev == page ? 0 : page;
+    try {
+      if (prev == page) {
+        await MakuMpv.instance.command(['script-binding', 'stats/display-stats-toggle']);
+      } else {
+        if (prev != 0) {
+          // Switch pages by hiding the current overlay first; mpv's
+          // display-page-N-toggle would otherwise turn the display off.
+          await MakuMpv.instance.command(['script-binding', 'stats/display-stats-toggle']);
+        }
+        await MakuMpv.instance.command(['script-binding', 'stats/display-page-$page-toggle']);
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _statsPage = next);
+  }
+
   Future<void> _showMoreSheet() async {
     final showRotate = !_videoPortrait;
     await showModalBottomSheet<void>(
@@ -1248,6 +1281,25 @@ class _PlayerPageState extends State<PlayerPage> {
                 ),
                 if (showRotate)
                   item(Icons.screen_rotation, '旋转 180°', _rotateScreen),
+                header('统计'),
+                item(
+                  Icons.query_stats,
+                  '常规',
+                  () => _toggleStats(1),
+                  trailing: _statsPage == 1 ? '显示中' : null,
+                ),
+                item(
+                  Icons.timelapse,
+                  '帧计时',
+                  () => _toggleStats(2),
+                  trailing: _statsPage == 2 ? '显示中' : null,
+                ),
+                item(
+                  Icons.storage,
+                  '输入缓存',
+                  () => _toggleStats(3),
+                  trailing: _statsPage == 3 ? '显示中' : null,
+                ),
                 header('其他'),
                 item(Icons.picture_in_picture_alt, '画中画', _enterPip),
               ],
