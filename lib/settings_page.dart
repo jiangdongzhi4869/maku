@@ -227,9 +227,42 @@ class SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver 
       children.add(_groupTile(context, _SettingsGroup.values[i]));
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('设置')),
+      appBar: AppBar(
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('设置'),
+            const SizedBox(width: 4),
+            ValueListenableBuilder<String>(
+              valueListenable: MakuStore.instance.themeMode,
+              builder: (context, mode, _) {
+                final (icon, label) = switch (mode) {
+                  'light' => (Icons.light_mode_outlined, '浅色'),
+                  'dark' => (Icons.dark_mode_outlined, '深色'),
+                  _ => (Icons.brightness_auto_outlined, '跟随系统'),
+                };
+                return IconButton(
+                  tooltip: '主题：$label（点按切换）',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(icon),
+                  onPressed: _cycleTheme,
+                );
+              },
+            ),
+          ],
+        ),
+      ),
       body: ListView(children: children),
     );
+  }
+
+  static const List<String> _kThemeCycle = ['system', 'light', 'dark'];
+
+  Future<void> _cycleTheme() async {
+    final cur = MakuStore.instance.themeMode.value;
+    final i = _kThemeCycle.indexOf(cur);
+    final next = _kThemeCycle[(i + 1) % _kThemeCycle.length];
+    await MakuStore.instance.setThemeMode(next);
   }
 }
 
@@ -628,7 +661,7 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage>
         decoration: BoxDecoration(
           color: Color(argb),
           shape: BoxShape.circle,
-          border: Border.all(color: Colors.white38),
+          border: Border.all(color: Colors.grey.withValues(alpha: 0.7)),
         ),
       );
 

@@ -17,18 +17,56 @@ Future<void> main() async {
 class MakuApp extends StatelessWidget {
   const MakuApp({super.key});
 
+  /// Original dark look (unchanged).
+  static final ThemeData _darkTheme = ThemeData(
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: Colors.indigo,
+      brightness: Brightness.dark,
+    ),
+  );
+
+  /// Light theme with soft off-white surfaces (not pure white) to avoid eye
+  /// strain; indigo seed, dark warm-gray text.
+  static final ThemeData _lightTheme = ThemeData(
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: Colors.indigo,
+      brightness: Brightness.light,
+    ).copyWith(
+      surface: const Color(0xFFF2EFE9),
+      onSurface: const Color(0xFF1F1D1A),
+      onSurfaceVariant: const Color(0xFF5B574F),
+      surfaceDim: const Color(0xFFDDD8CF),
+      surfaceBright: const Color(0xFFF8F5F0),
+      surfaceContainerLowest: const Color(0xFFF7F4EE),
+      surfaceContainerLow: const Color(0xFFF2EFE9),
+      surfaceContainer: const Color(0xFFECE8E0),
+      surfaceContainerHigh: const Color(0xFFE5E1D8),
+      surfaceContainerHighest: const Color(0xFFDED9D0),
+      outline: const Color(0xFF8A857C),
+      outlineVariant: const Color(0xFFCBC5BA),
+    ),
+    scaffoldBackgroundColor: const Color(0xFFF2EFE9),
+  );
+
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Maku',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.indigo,
-          brightness: Brightness.dark,
-        ),
-      ),
-      home: const RootShell(),
+    return ValueListenableBuilder<String>(
+      valueListenable: MakuStore.instance.themeMode,
+      builder: (context, mode, _) {
+        final themeMode = switch (mode) {
+          'light' => ThemeMode.light,
+          'dark' => ThemeMode.dark,
+          _ => ThemeMode.system,
+        };
+        return MaterialApp(
+          title: 'Maku',
+          debugShowCheckedModeBanner: false,
+          theme: _lightTheme,
+          darkTheme: _darkTheme,
+          themeMode: themeMode,
+          home: const RootShell(),
+        );
+      },
     );
   }
 }

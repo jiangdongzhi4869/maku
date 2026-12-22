@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import 'mpv.dart';
 
 /// Which per-video playback state to remember (mirrors the player's history switches).
@@ -329,6 +331,9 @@ class MakuStore {
   final Map<String, HistoryEntry> history = {};
   final List<NetworkSource> networkSources = [];
 
+  /// App theme mode: 'system' (follow system light/dark), 'light' or 'dark'.
+  final ValueNotifier<String> themeMode = ValueNotifier<String>('system');
+
   /// Whether the user closed the "有 N 项功能未开启" banner on the Settings page.
   bool featureBannerDismissed = false;
 
@@ -344,6 +349,8 @@ class MakuStore {
           settings.applyJson(decoded);
           player.applyJson(decoded);
           player.sub.applyJson(decoded);
+          final tm = decoded['themeMode'] as String?;
+          if (tm == 'system' || tm == 'light' || tm == 'dark') themeMode.value = tm!;
         }
       }
     } catch (_) {}
@@ -417,9 +424,17 @@ class MakuStore {
           ...settings.toJson(),
           ...player.toJson(),
           ...player.sub.toJson(),
+          'themeMode': themeMode.value,
         }),
       );
     } catch (_) {}
+  }
+
+  Future<void> setThemeMode(String mode) async {
+    if (mode != 'system' && mode != 'light' && mode != 'dark') return;
+    if (themeMode.value == mode) return;
+    themeMode.value = mode;
+    await saveSettings();
   }
 
   Future<void> saveHistory(String path, HistoryEntry entry) async {

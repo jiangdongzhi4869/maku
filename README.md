@@ -84,6 +84,8 @@ Each gesture can be disabled in Settings → Gestures.
 - Add / edit / delete network sources; sources and credentials are stored only on the device
 
 ### Settings
+- Theme button next to the 「设置」 title cycles 跟随系统 (follow system) → 浅色 (soft off-white
+  light theme, not pure white) → 深色 (original dark theme); the choice is saved automatically
 - Groups: Library, Playback history, Screenshots, Player, Gestures, Subtitles, Frame interpolation
   (插帧: enable 2× interpolation, full-size interpolation canvas), About
 - About → Privacy & permissions page, plus the MiSans license
