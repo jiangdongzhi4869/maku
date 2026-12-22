@@ -1154,7 +1154,14 @@ bool VulkanRenderer::onFrame(AHardwareBuffer* buffer, int64_t tsNs, jobject imag
                       (desc.format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM ||
                        desc.format == AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM) &&
                       desc.layers == 1;
-  const bool wantZero = !fullSize_.load(std::memory_order_relaxed) && descOk &&
+  // Full-size (synchronous full-frame copy) only matters while interpolation
+  // is active. With interpolation off the real frame always takes the
+  // zero-copy path, so enabling the full-size canvas for plain playback never
+  // slows presentation down (no doubled latency).
+  const bool wantFullCopy = fullSize_.load(std::memory_order_relaxed) &&
+                            interpEnabled_.load(std::memory_order_relaxed) &&
+                            zfgReady_.load(std::memory_order_relaxed);
+  const bool wantZero = !wantFullCopy && descOk &&
                         imageGlobalRef != nullptr && ahbBufferId(buffer) != 0;
 
   if (wantZero) {
@@ -1592,7 +1599,9 @@ bool VulkanRenderer::uploadFrame(AHardwareBuffer* buffer, int slot, bool* workUp
   const VkFormat extFormat = imp.format;
 
   VkCommandBuffer cb = cmdUpload_;
-  const bool wantWork = !fullSize_.load(std::memory_order_relaxed);
+  const bool wantWork = interpEnabled_.load(std::memory_order_relaxed) &&
+                        zfgReady_.load(std::memory_order_relaxed) &&
+                        !fullSize_.load(std::memory_order_relaxed);
   const bool doReadback =
       !readbackTried_ && extFormat == VK_FORMAT_R8G8B8A8_UNORM && desc.width >= 4 &&
       desc.height >= 4;
@@ -2103,9 +2112,11 @@ void VulkanRenderer::processFrame(const Frame& f) {
 
   // Runtime work-canvas mode: default half-size, switchable to full-size.
   // ZeroFG must be Resize()d to the exact input/output dimensions, so changing
-  // mode drains the GPU, resizes ZeroFG, and restarts the pair chain.
-  const bool wantFull = fullSize_.load(std::memory_order_relaxed);
-  if (zfgReady_.load() && wantFull != zfgFull_) {
+  // mode drains the GPU, resizes ZeroFG, and restarts the pair chain. The
+  // full-size option only applies while interpolation is on; with it off the
+  // pipeline stays on the fast zero-copy path.
+  const bool wantFull = interpOn && fullSize_.load(std::memory_order_relaxed);
+  if (interpOn && wantFull != zfgFull_) {
     if (!(zfgModeFailed_ && zfgFailedWanted_ == wantFull)) {
       if (ensureZeroFgMode(wantFull)) {
         zfgModeFailed_ = false;

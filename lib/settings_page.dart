@@ -980,7 +980,7 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage>
         SwitchListTile(
           title: const Text('全尺寸插帧画布'),
           subtitle: const Text(
-            '默认关闭：半尺寸画布更省电、延迟更低、更稳；开启后插帧按完整分辨率计算，画面更清晰但更吃性能，部分片源可能跳帧',
+            '默认关闭：半尺寸画布更省电、延迟更低、更稳；开启插帧后按完整分辨率计算，画面更清晰但更吃性能，部分片源可能跳帧（关闭插帧时不生效，仍走零拷贝）',
           ),
           value: _p.interpFullSize,
           onChanged: (v) => _update(() => _p.interpFullSize = v),

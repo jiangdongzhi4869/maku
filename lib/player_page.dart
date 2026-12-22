@@ -1588,7 +1588,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                   SwitchListTile(
                     secondary: const Icon(Icons.crop_free),
                     title: const Text('全尺寸插帧画布'),
-                    subtitle: const Text('默认关闭：半尺寸更稳；全尺寸更清晰但更耗性能'),
+                    subtitle: const Text('默认关闭：半尺寸更稳；全尺寸更清晰但更耗性能（关闭插帧时不生效）'),
                     value: _p.interpFullSize,
                     onChanged: (v) async {
                       setSheetState(() {});
@@ -1638,9 +1638,9 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   }
 
   /// FPS + latency badge like the demo: measured output / source frame rate
-  /// and live real-frame latency. Sits at the very top-right corner (painted
-  /// above the top bar; IgnorePointer keeps the buttons behind it clickable);
-  /// hidden in PiP and when the 显示帧率 / 延时角标 switch is off.
+  /// and live real-frame latency. Layer order: above the video picture, below
+  /// the controls (the top bar covers it while controls are shown). Hidden in
+  /// PiP and when the 显示帧率 / 延时角标 switch is off.
   Widget _buildFpsBadge() {
     final s = _stats;
     final Widget child;
@@ -1819,6 +1819,8 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
               child: const SizedBox.expand(),
             ),
           ),
+          // Above the video picture, below the loading/OSD/controls layers.
+          if (_error == null && !_inPip && _p.showStatsBadge) _buildFpsBadge(),
           if (!_fileLoaded && _error == null)
             const Center(child: CircularProgressIndicator()),
           if (_error != null)
@@ -1988,7 +1990,6 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                 ),
               ),
             ),
-          if (_error == null && !_inPip && _p.showStatsBadge) _buildFpsBadge(),
           if (_shotPreview != null && !_inPip)
             Positioned.fill(
               child: IgnorePointer(
