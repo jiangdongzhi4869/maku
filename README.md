@@ -161,6 +161,17 @@ Debug builds use the application ID `io.github.jiangdongzhi4869.maku.debug` and 
 - SMB uses SMB2/3 (SMB1-only servers are not supported); on Windows both the share permissions
   and the folder NTFS permissions must grant the account read access
 
+## 2.0 roadmap (work starts after the 1.0 release is finished)
+- Redesigned theme and typography/layout
+- 小黄鸭 LSFG frame interpolation via an external `Lossless.dll` (supplied by the user; not bundled
+  or distributed with the app)
+- Super-resolution / upscaling (cannot be enabled together with frame interpolation)
+- Audio parsing / selection
+- In-app error log viewer
+- Major player page layout overhaul
+- User-selectable custom theme colours
+- More features are being planned…
+
 ## License
 The application source in this repository is licensed under the **GNU General Public License v3.0 or
 later** (see [LICENSE](LICENSE)).

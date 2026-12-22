@@ -142,6 +142,16 @@ debug 构建使用 `io.github.jiangdongzhi4869.maku.debug` 作为 applicationId�
 - SMB 使用 SMB2/3（不支持仅支持 SMB1 的旧服务器）；Windows 上需同时给账号共享权限和文件夹
   NTFS 读取权限
 
+## 2.0 版本筹划（1.0 版本结束后开始推进）
+- 更改主题排版
+- 引入小黄鸭插帧（LSFG）支持外置 `Lossless.dll`（由用户自行提供，应用不内置分发）
+- 引入超分辨率（与插帧不可同时开启）
+- 音频解析选择
+- 报错日志软件内自显示
+- 播放器页面布局大改
+- 支持自选主题颜色
+- 更多功能筹划中……
+
 ## 许可证
 本仓库的应用源码以 **GNU General Public License v3.0 或更高版本** 许可（见 [LICENSE](LICENSE)）。
 
