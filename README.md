@@ -5,8 +5,11 @@
 A Material 3 video player for Android, built with Flutter and powered by [mpv](https://mpv.io/) through
 the [libmpv](https://github.com/midasvo/libmpv-android) Android library. Maku is a Flutter rewrite
 inspired by [Reex](https://gitee.com/lntls/reex) 1.8.9. Requires **Android 15 (API 35) or later**.
+It includes native Vulkan **2× frame interpolation** powered by
+[ZeroFG](https://github.com/ZeroFGLabs/ZeroFG) (half-size / full-size work canvas, live FPS and
+latency badge, and an independent subtitle layer while interpolating).
 
-> **Status**: early development (version 1.0.0).  
+> **Status**: early development (version 1.0.0); **work on 2.0 will start after the 1.0 release is finished**.  
 > This repository is source-only. No compiled APK / binary release is provided.  
 > Clone it and build it yourself.
 
@@ -27,7 +30,7 @@ inspired by [Reex](https://gitee.com/lntls/reex) 1.8.9. Requires **Android 15 (A
 - Native Vulkan output pipeline (`android/app/src/main/cpp`, libmakuplayer.so): mpv renders into
   an ImageReader surface, a native Vulkan renderer presents to a Flutter `Texture`, so rotation and
   PiP never recreate the renderer
-- Frame interpolation 2× (ZeroFG): off by default; the 「插帧 2×」 switch in player 更多 → 插帧
+- **Frame interpolation 2× (ZeroFG, supported)**: off by default; the 「插帧 2×」 switch in player 更多 → 插帧
   and Settings → 插帧 (「启用插帧 2×」) are synchronized and saved automatically. The render domain
   follows the video resolution (long side clamped to 1280–1920, even); the default half-size work
   canvas can be switched to full-size in 更多 or Settings → 插帧 (full-size only takes effect while
@@ -149,6 +152,7 @@ Debug builds use the application ID `io.github.jiangdongzhi4869.maku.debug` and 
 `io.github.jiangdongzhi4869.maku`).
 
 ## Known limitations & roadmap
+- **Work on 2.0 will start after the 1.0 release is finished**
 - UI theme polish (including a more translucent playlist sheet) is planned
 - Frame interpolation (ZeroFG) works with embedded MKV ASS/SSA and external ASS/SSA/SRT subtitles
   through the independent layer; other subtitles (embedded SRT/PGS, network streams) are still

@@ -5,8 +5,10 @@
 基于 Flutter 的 Android Material 3 视频播放器，播放内核使用 [mpv](https://mpv.io/)（通过
 [libmpv](https://github.com/midasvo/libmpv-android) 安卓库）。Maku 是参考
 [Reex](https://gitee.com/lntls/reex) 1.8.9 用 Flutter 重写的播放器。仅支持 **Android 15（API 35）及以上**。
+内置基于 [ZeroFG](https://github.com/ZeroFGLabs/ZeroFG) 的原生 Vulkan **2× 插帧**支持（半尺寸 / 全尺寸工作画布、
+实时帧率与延时角标、插帧时独立字幕层）。
 
-> **状态**：早期开发中（版本 1.0.0）。  
+> **状态**：早期开发中（版本 1.0.0）；**1.0 版本结束后开始推进 2.0**。  
 > 本仓库只开源代码，**不提供成品安装包**；想用请自行克隆后编译。
 
 ## 功能
@@ -24,7 +26,7 @@
 - libmpv（mpv + FFmpeg）内核，由自定义 Kotlin 引擎（`MpvEngine`）封装
 - 原生 Vulkan 输出管线（`android/app/src/main/cpp`，libmakuplayer.so）：mpv 输出到 ImageReader Surface，
   原生 Vulkan 渲染器再呈现到 Flutter `Texture`，旋转和画中画不重建渲染器
-- 插帧 2×（ZeroFG）：默认关闭；播放页「更多」→「插帧」里的「插帧 2×」与「设置 → 插帧」里的
+- **插帧 2×（ZeroFG，已支持）**：默认关闭；播放页「更多」→「插帧」里的「插帧 2×」与「设置 → 插帧」里的
   「启用插帧 2×」同步并自动保存。渲染域跟视频分辨率走（长边钳 1280–1920、取偶数），默认半尺寸
   工作画布，可在「更多」或「设置 → 插帧」切到全尺寸（全尺寸仅在插帧开启时生效，关闭插帧时仍走零拷贝）。
   播放页右上角角标显示实时帧率 / 源帧率 / 延时
@@ -133,6 +135,7 @@ debug 构建使用 `io.github.jiangdongzhi4869.maku.debug` 作为 applicationId�
 「Maku Debug」，因此可以和正式版（`io.github.jiangdongzhi4869.maku`）同时安装、共存。
 
 ## 已知限制与后续计划
+- **1.0 版本结束后开始推进 2.0**
 - 主题美化（含播放列表降低透明度）计划中
 - 插帧（ZeroFG）下 MKV 内嵌 ASS/SSA 与手动导入的 ASS/SSA/SRT 字幕走独立字幕层；其余字幕（内嵌 SRT/PGS、
   网络流字幕）仍由 mpv 烧录，开插帧时可能有轻微闪烁；字幕样式设置第一版暂不套用到独立字幕层；截图可能不含独立字幕层字幕
