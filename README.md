@@ -80,7 +80,8 @@ Each gesture can be disabled in Settings → Gestures.
 
 ### Network
 - Network page: direct video links (paste from clipboard), IPTV lists (M3U / TXT) with per-channel
-  User-Agent / Referer, WebDAV, FTP and SMB (browse and stream through jcifs)
+  User-Agent / Referer, WebDAV, FTP and SMB (browse and stream through jcifs; SMB browsing,
+  playback and seeking verified against a Windows 11 SMB2/3 share)
 - Add / edit / delete network sources; sources and credentials are stored only on the device
 
 ### Settings
@@ -99,6 +100,9 @@ Each gesture can be disabled in Settings → Gestures.
 - **All files access** (optional): needed only by the hidden-video scan
 - **Modify system settings / WRITE_SETTINGS** (optional): lets the brightness gesture change the
   real system brightness
+- **Local network / ACCESS_LOCAL_NETWORK** (Android 17+): required by the system to reach LAN
+  devices (SMB / WebDAV / FTP / IPTV sources and local-network video links); requested at runtime
+  the first time you open a local network source
 - **Picture-in-picture** (optional system app-op): can be switched off by the user on some ROMs
 - Screenshots are written through MediaStore; no storage permission is needed on Android 15+
 
@@ -150,7 +154,8 @@ Debug builds use the application ID `io.github.jiangdongzhi4869.maku.debug` and 
   through the independent layer; other subtitles (embedded SRT/PGS, network streams) are still
   burned in by mpv and may flicker slightly with interpolation on. Subtitle style settings do not
   apply to the independent layer yet, and screenshots may not include independent-layer subtitles
-- SMB playback has not been verified on a real SMB server yet
+- SMB uses SMB2/3 (SMB1-only servers are not supported); on Windows both the share permissions
+  and the folder NTFS permissions must grant the account read access
 
 ## License
 The application source in this repository is licensed under the **GNU General Public License v3.0 or

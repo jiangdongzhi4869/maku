@@ -12,7 +12,6 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
-import java.net.URLEncoder
 import java.util.Properties
 import java.util.concurrent.ConcurrentHashMap
 
@@ -85,20 +84,22 @@ object SmbSupport {
         return SmbLoc(host, port, share, sub)
     }
 
-    private fun encSeg(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
-
     private fun smbUrl(loc: SmbLoc, relSegs: List<String>): String {
         val sb = StringBuilder("smb://")
         sb.append(loc.host)
         if (loc.port != null) sb.append(':').append(loc.port)
         sb.append('/')
-        if (loc.share.isNotEmpty()) {
-            sb.append(encSeg(loc.share)).append('/')
-            val all = loc.pathSegs + relSegs
-            if (all.isNotEmpty()) {
-                sb.append(all.joinToString("/") { encSeg(it) })
-                sb.append('/')
-            }
+        // jcifs' SmbFile expects raw (unencoded) share and path segments;
+        // percent-encoded names fail with "network name cannot be found".
+        // When the source URL has no share (server root, e.g. smb://host:445),
+        // the first relative segment is the share name.
+        val all = ArrayList<String>()
+        if (loc.share.isNotEmpty()) all.add(loc.share)
+        all.addAll(loc.pathSegs)
+        all.addAll(relSegs)
+        if (all.isNotEmpty()) {
+            sb.append(all.joinToString("/"))
+            sb.append('/')
         }
         return sb.toString()
     }

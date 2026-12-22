@@ -25,6 +25,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.Log
 import android.util.Rational
 import android.view.Display
 import android.view.Surface
@@ -212,6 +213,7 @@ class MainActivity : FlutterActivity() {
                             val entries = SmbSupport.list(url, username, password, path)
                             mainHandler.post { result.success(entries) }
                         } catch (e: Exception) {
+                            Log.w("maku-smb", "list failed: $url", e)
                             mainHandler.post { result.error("smb_error", e.message ?: "$e", null) }
                         }
                     }.start()
@@ -227,6 +229,7 @@ class MainActivity : FlutterActivity() {
                             )
                         )
                     } catch (e: Exception) {
+                        Log.w("maku-smb", "playUrl failed", e)
                         result.error("smb_error", e.message ?: "$e", null)
                     }
                 }
@@ -265,6 +268,7 @@ class MainActivity : FlutterActivity() {
                         "pip" to hasPipPermission(),
                         "allFiles" to hasAllFilesAccess(),
                         "writeSettings" to Settings.System.canWrite(this),
+                        "localNetwork" to hasLocalNetworkPermission(),
                     )
                     android.util.Log.i("maku", "permissionStatus $status")
                     result.success(status)
@@ -273,6 +277,8 @@ class MainActivity : FlutterActivity() {
                     call.argument<String>("which") ?: "",
                     result,
                 )
+                "hasLocalNetworkPermission" -> result.success(hasLocalNetworkPermission())
+                "requestLocalNetworkPermission" -> requestLocalNetworkPermission(result)
                 "getVolume" -> {
                     result.success(volumeState())
                 }
@@ -439,6 +445,14 @@ class MainActivity : FlutterActivity() {
                 }
             }.start()
         } else if (requestCode == REQUEST_BANNER_VIDEO_PERMISSION) {
+            val result = pendingBannerPermResult
+            pendingBannerPermResult = null
+            result?.success(null)
+        } else if (requestCode == REQUEST_LOCAL_NETWORK_PERMISSION) {
+            val result = pendingLocalNetworkResult
+            pendingLocalNetworkResult = null
+            result?.success(hasLocalNetworkPermission())
+        } else if (requestCode == REQUEST_BANNER_LOCAL_NETWORK) {
             val result = pendingBannerPermResult
             pendingBannerPermResult = null
             result?.success(null)
@@ -819,6 +833,30 @@ class MainActivity : FlutterActivity() {
     }
 
     private var pendingBannerPermResult: MethodChannel.Result? = null
+    private var pendingLocalNetworkResult: MethodChannel.Result? = null
+
+    /** Android 17 (API 37) gates LAN traffic behind ACCESS_LOCAL_NETWORK. */
+    private fun hasLocalNetworkPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < 37) return true
+        return checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestLocalNetworkPermission(result: MethodChannel.Result) {
+        if (hasLocalNetworkPermission()) {
+            result.success(true)
+            return
+        }
+        if (pendingLocalNetworkResult != null) {
+            result.error("busy", "A local network permission request is already open", null)
+            return
+        }
+        pendingLocalNetworkResult = result
+        requestPermissions(
+            arrayOf(Manifest.permission.ACCESS_LOCAL_NETWORK),
+            REQUEST_LOCAL_NETWORK_PERMISSION,
+        )
+    }
 
     /** "去开启" buttons of the pending-permissions dialog on the Settings page. */
     private fun openPermissionSetting(which: String, result: MethodChannel.Result) {
@@ -858,6 +896,17 @@ class MainActivity : FlutterActivity() {
                     openAppDetailsSettings()
                 }
                 result.success(null)
+            }
+            "localNetwork" -> {
+                if (hasLocalNetworkPermission()) {
+                    result.success(null)
+                    return
+                }
+                pendingBannerPermResult = result
+                requestPermissions(
+                    arrayOf(Manifest.permission.ACCESS_LOCAL_NETWORK),
+                    REQUEST_BANNER_LOCAL_NETWORK,
+                )
             }
             else -> result.success(null)
         }
@@ -1349,6 +1398,8 @@ class MainActivity : FlutterActivity() {
         private const val REQUEST_SUBTITLE_PICK = 4202
         private const val REQUEST_FONT_PICK = 4203
         private const val REQUEST_BANNER_VIDEO_PERMISSION = 4204
+        private const val REQUEST_LOCAL_NETWORK_PERMISSION = 4205
+        private const val REQUEST_BANNER_LOCAL_NETWORK = 4206
         private const val ACTION_PIP_CLOSE = "io.github.jiangdongzhi4869.maku.action.PIP_CLOSE"
     }
 }

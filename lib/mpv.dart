@@ -1,3 +1,5 @@
+import 'dart:io' show InternetAddress, InternetAddressType;
+
 import 'package:flutter/services.dart';
 
 /// A video entry as returned by the Android side (MediaStore).
@@ -224,6 +226,38 @@ class PlayerStats {
 }
 
 /// Bridge to the Android libmpv engine (`maku/mpv` method channel).
+/// Whether [url] points at a device on the local network (RFC1918 / link-local /
+/// multicast / single-label host / .local), which Android 17 gates behind
+/// ACCESS_LOCAL_NETWORK. Loopback (127.0.0.1 / ::1 / localhost) is exempt.
+bool isLocalNetworkUrl(String url) {
+  final u = Uri.tryParse(url.trim());
+  if (u == null) return false;
+  var host = u.host.toLowerCase();
+  if (host.startsWith('[') && host.endsWith(']')) {
+    host = host.substring(1, host.length - 1);
+  }
+  if (host.isEmpty || host == 'localhost') return false;
+  final ip = InternetAddress.tryParse(host);
+  if (ip != null) {
+    if (ip.isLoopback) return false;
+    final b = ip.rawAddress;
+    if (ip.type == InternetAddressType.IPv4) {
+      return b[0] == 10 ||
+          (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+          (b[0] == 192 && b[1] == 168) ||
+          (b[0] == 169 && b[1] == 254) ||
+          (b[0] >= 224 && b[0] <= 239);
+    }
+    if (ip.type == InternetAddressType.IPv6) {
+      // link-local fe80::/10 and unique local fc00::/7
+      return (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) ||
+          (b[0] & 0xfe) == 0xfc;
+    }
+    return false;
+  }
+  return host.endsWith('.local') || !host.contains('.');
+}
+
 class MakuMpv {
   MakuMpv._();
 
@@ -286,7 +320,7 @@ class MakuMpv {
   Future<void> requestWriteSettings() => channel.invokeMethod<void>('requestWriteSettings');
 
   /// Status of the permissions/features the user may need to enable manually:
-  /// `video`, `pip`, `allFiles`, `writeSettings`.
+  /// `video`, `pip`, `allFiles`, `writeSettings`, `localNetwork`.
   Future<Map<String, bool>> permissionStatus() async {
     final raw = await channel.invokeMethod<Map<Object?, Object?>>('permissionStatus');
     if (raw == null) return const {};
@@ -294,9 +328,34 @@ class MakuMpv {
   }
 
   /// Opens the system screen where [which] (`video` | `pip` | `allFiles` |
-  /// `writeSettings`) can be enabled.
+  /// `writeSettings` | `localNetwork`) can be enabled.
   Future<void> openPermissionSetting(String which) =>
       channel.invokeMethod<void>('openPermissionSetting', {'which': which});
+
+  /// Whether LAN access is allowed. Android 17 (API 37) blocks local network
+  /// traffic until ACCESS_LOCAL_NETWORK is granted at runtime.
+  Future<bool> hasLocalNetworkPermission() async {
+    try {
+      return (await channel.invokeMethod<bool>('hasLocalNetworkPermission')) ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Shows the system local-network permission prompt; resolves to the result.
+  Future<bool> requestLocalNetworkPermission() async {
+    try {
+      return (await channel.invokeMethod<bool>('requestLocalNetworkPermission')) ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// True when local network access is already granted or was just granted.
+  Future<bool> ensureLocalNetworkAccess() async {
+    if (await hasLocalNetworkPermission()) return true;
+    return requestLocalNetworkPermission();
+  }
 
   static Map<String, int> _intMap(Object? raw) {
     if (raw is Map) {

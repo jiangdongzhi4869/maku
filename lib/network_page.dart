@@ -86,6 +86,12 @@ class _NetworkPageState extends State<NetworkPage> {
       _snack('请输入完整的视频链接（含 http:// 等前缀）');
       return;
     }
+    if (isLocalNetworkUrl(url) &&
+        !await MakuMpv.instance.ensureLocalNetworkAccess()) {
+      _snack('需要「本地网络」权限才能访问局域网地址，请在系统设置中允许后重试');
+      return;
+    }
+    if (!mounted) return;
     final title = urlDisplayName(url);
     await Navigator.of(context).push(
       MaterialPageRoute<void>(

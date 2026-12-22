@@ -99,6 +99,12 @@ const List<_PendingFeature> _kPendingFeatures = [
     '修改系统设置权限',
     '播放时滑动调节手机实际亮度；未开启时亮度只在本应用窗口内生效',
   ),
+  _PendingFeature(
+    'localNetwork',
+    Icons.lan_outlined,
+    '本地网络权限',
+    '访问同一局域网中的 SMB / WebDAV / FTP / IPTV 等网络源；Android 17 起需要授权本地网络',
+  ),
 ];
 
 class SettingsPage extends StatefulWidget {
@@ -1133,6 +1139,11 @@ class _PermissionsPage extends StatelessWidget {
       Icons.lan_outlined,
       '网络访问（INTERNET）',
       '用于播放网络视频直链、IPTV 播放列表，以及连接你自行添加的 SMB / FTP / WebDAV 网络源。网络请求只发往你指定的地址，Maku 不会上传本地视频或个人数据。',
+    ),
+    (
+      Icons.wifi_tethering_outlined,
+      '本地网络（ACCESS_LOCAL_NETWORK）',
+      'Android 17 起访问局域网设备需要单独授权。仅在你打开 SMB / WebDAV / FTP / IPTV 等网络源或播放局域网视频地址时申请；只用于连接你指定的局域网设备，不用于扫描或发现设备。',
     ),
     (
       Icons.brightness_medium_outlined,

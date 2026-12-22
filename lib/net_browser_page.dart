@@ -472,6 +472,10 @@ class _NetBrowserPageState extends State<NetBrowserPage> {
       _error = null;
     });
     try {
+      if (isLocalNetworkUrl(_src.url) &&
+          !await MakuMpv.instance.ensureLocalNetworkAccess()) {
+        throw '需要「本地网络」权限才能访问局域网设备，请在系统设置中允许后重试';
+      }
       final list = await _list(relDir);
       if (!mounted) return;
       setState(() => _entries = list);

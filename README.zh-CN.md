@@ -71,7 +71,8 @@
 
 ### 网络
 - 网络页：视频直链播放（自动读取剪贴板）、IPTV 列表（M3U / TXT，支持按频道设置
-  User-Agent / Referer）、WebDAV、FTP、SMB（通过 jcifs 浏览与播放）
+  User-Agent / Referer）、WebDAV、FTP、SMB（通过 jcifs 浏览与播放；SMB 浏览、播放与
+  拖动进度已在本机 Windows 11 SMB2/3 共享上实测）
 - 网络源可添加 / 编辑 / 删除；源与账号信息只保存在本机
 
 ### 设置
@@ -86,6 +87,8 @@
 - **READ_MEDIA_VIDEO**：读取本地视频列表必需
 - **所有文件访问权限**（可选）：只用于扫描隐藏视频
 - **修改系统设置 / WRITE_SETTINGS**（可选）：让亮度手势能调节手机真实系统亮度
+- **本地网络 / ACCESS_LOCAL_NETWORK**（Android 17 及以上）：系统要求访问局域网设备时授权
+  （SMB / WebDAV / FTP / IPTV 网络源与局域网视频直链）；首次打开局域网网络源时弹窗申请
 - **画中画**（可选系统 app-op）：部分系统允许用户在系统设置里关闭
 - 截图通过 MediaStore 写入，Android 15+ 无需存储权限
 
@@ -133,7 +136,8 @@ debug 构建使用 `io.github.jiangdongzhi4869.maku.debug` 作为 applicationId�
 - 主题美化（含播放列表降低透明度）计划中
 - 插帧（ZeroFG）下 MKV 内嵌 ASS/SSA 与手动导入的 ASS/SSA/SRT 字幕走独立字幕层；其余字幕（内嵌 SRT/PGS、
   网络流字幕）仍由 mpv 烧录，开插帧时可能有轻微闪烁；字幕样式设置第一版暂不套用到独立字幕层；截图可能不含独立字幕层字幕
-- SMB 播放尚未在真实 SMB 服务器上验证
+- SMB 使用 SMB2/3（不支持仅支持 SMB1 的旧服务器）；Windows 上需同时给账号共享权限和文件夹
+  NTFS 读取权限
 
 ## 许可证
 本仓库的应用源码以 **GNU General Public License v3.0 或更高版本** 许可（见 [LICENSE](LICENSE)）。

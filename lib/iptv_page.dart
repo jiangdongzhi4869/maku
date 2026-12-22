@@ -169,6 +169,10 @@ class _IptvPageState extends State<IptvPage> {
       _error = null;
     });
     try {
+      if (isLocalNetworkUrl(widget.source.url) &&
+          !await MakuMpv.instance.ensureLocalNetworkAccess()) {
+        throw '需要「本地网络」权限才能访问局域网地址，请在系统设置中允许后重试';
+      }
       final list = await fetchIptv(widget.source.url);
       if (!mounted) return;
       setState(() => _channels = list);
@@ -189,6 +193,15 @@ class _IptvPageState extends State<IptvPage> {
   }
 
   Future<void> _play(IptvChannel ch) async {
+    if (isLocalNetworkUrl(ch.url) &&
+        !await MakuMpv.instance.ensureLocalNetworkAccess()) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('需要「本地网络」权限才能播放局域网频道')),
+      );
+      return;
+    }
+    if (!mounted) return;
     final all = _channels ?? const <IptvChannel>[];
     final items = <VideoItem>[
       for (final c in all)
