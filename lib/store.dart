@@ -133,6 +133,9 @@ class PlayerSettings {
   /// more stable); true = full-size (sharper, heavier). Shared between the
   /// Settings → 插帧 page and the player's 更多 sheet.
   bool interpFullSize = false;
+
+  /// 「显示帧率 / 延时角标」: top-right FPS / latency badge on the player page.
+  bool showStatsBadge = true;
   final SubtitleSettings sub = SubtitleSettings();
 
   Map<String, Object?> toJson() => {
@@ -152,6 +155,7 @@ class PlayerSettings {
         'fastSeek': fastSeek,
         'interpEnabled': interpEnabled,
         'interpFullSize': interpFullSize,
+        'showStatsBadge': showStatsBadge,
       };
 
   void applyJson(Map<String, Object?> j) {
@@ -171,6 +175,7 @@ class PlayerSettings {
     fastSeek = j['fastSeek'] as bool? ?? fastSeek;
     interpEnabled = j['interpEnabled'] as bool? ?? interpEnabled;
     interpFullSize = j['interpFullSize'] as bool? ?? interpFullSize;
+    showStatsBadge = j['showStatsBadge'] as bool? ?? showStatsBadge;
   }
 }
 

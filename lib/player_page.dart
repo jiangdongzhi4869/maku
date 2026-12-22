@@ -445,6 +445,12 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     _showOsd(full ? '全尺寸插帧画布：开' : '全尺寸插帧画布：关');
   }
 
+  Future<void> _setShowStatsBadge(bool show) async {
+    if (_p.showStatsBadge == show) return;
+    setState(() => _p.showStatsBadge = show);
+    await MakuStore.instance.saveSettings();
+  }
+
   Future<void> _onMpvCall(MethodCall call) async {
     if (!mounted) return;
     switch (call.method) {
@@ -1590,6 +1596,17 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                       if (ctx.mounted) setSheetState(() {});
                     },
                   ),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.speed),
+                    title: const Text('显示帧率 / 延时角标'),
+                    subtitle: const Text('右上角显示实时帧率、源帧率与延时；与设置同步'),
+                    value: _p.showStatsBadge,
+                    onChanged: (v) async {
+                      setSheetState(() {});
+                      await _setShowStatsBadge(v);
+                      if (ctx.mounted) setSheetState(() {});
+                    },
+                  ),
                   header('统计'),
                 item(
                   Icons.query_stats,
@@ -1621,8 +1638,9 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   }
 
   /// FPS + latency badge like the demo: measured output / source frame rate
-  /// and live real-frame latency. Sits just below the top-bar row so the
-  /// top-bar buttons stay usable; hidden in PiP.
+  /// and live real-frame latency. Sits at the very top-right corner (painted
+  /// above the top bar; IgnorePointer keeps the buttons behind it clickable);
+  /// hidden in PiP and when the 显示帧率 / 延时角标 switch is off.
   Widget _buildFpsBadge() {
     final s = _stats;
     final Widget child;
@@ -1676,7 +1694,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
       right: 0,
       child: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.only(top: 56, right: 12),
+          padding: const EdgeInsets.only(top: 8, right: 12),
           child: IgnorePointer(
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -1801,7 +1819,6 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
               child: const SizedBox.expand(),
             ),
           ),
-          if (_error == null && !_inPip) _buildFpsBadge(),
           if (!_fileLoaded && _error == null)
             const Center(child: CircularProgressIndicator()),
           if (_error != null)
@@ -1971,6 +1988,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                 ),
               ),
             ),
+          if (_error == null && !_inPip && _p.showStatsBadge) _buildFpsBadge(),
           if (_shotPreview != null && !_inPip)
             Positioned.fill(
               child: IgnorePointer(

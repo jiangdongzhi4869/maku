@@ -31,8 +31,8 @@ inspired by [Reex](https://gitee.com/lntls/reex) 1.8.9. Requires **Android 15 (A
   and Settings → 插帧 (「启用插帧 2×」) are synchronized and saved automatically. The render domain
   follows the video resolution (long side clamped to 1280–1920, even); the default half-size work
   canvas can be switched to full-size in 更多 or Settings → 插帧. A top-right badge shows measured
-  live FPS / source FPS / latency. Entering picture-in-picture turns interpolation off and the
-  switch stays off after leaving PiP
+  live FPS / source FPS / latency (toggle 「显示帧率 / 延时角标」 in Settings → 插帧 or 更多).
+  Entering picture-in-picture turns interpolation off and the switch stays off after leaving PiP
 - Independent subtitle layer (libass, same libmpv symbols): embedded MKV ASS/SSA tracks and
   external subtitle files (ASS/SSA, SRT converted to ASS) are drawn in Vulkan separately from the
   interpolated frames; other subtitles (embedded bitmap/SRT, network streams) stay burned in by mpv
