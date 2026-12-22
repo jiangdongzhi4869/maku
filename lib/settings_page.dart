@@ -54,6 +54,7 @@ enum _SettingsGroup {
   player('播放器', '控件自动隐藏、解码方式'),
   gesture('手势', '双击、长按、滑动'),
   subtitle('字幕', '自动加载字幕、字幕样式'),
+  interp('插帧', '全尺寸插帧画布'),
   about('关于', '隐私与权限、版本信息、MiSans 字体许可');
 
   const _SettingsGroup(this.title, this.summary);
@@ -965,6 +966,31 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage>
     );
   }
 
+  Widget _interpBody() {
+    return ListView(
+      children: [
+        SwitchListTile(
+          title: const Text('全尺寸插帧画布'),
+          subtitle: const Text(
+            '默认关闭：半尺寸画布更省电、延迟更低、更稳；开启后插帧按完整分辨率计算，画面更清晰但更吃性能，部分片源可能跳帧',
+          ),
+          value: _p.interpFullSize,
+          onChanged: (v) => _update(() => _p.interpFullSize = v),
+        ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Text(
+            '插帧 2× 在播放页右上角「更多」→「插帧」里开关，每次进入播放页默认关闭；这里的「全尺寸插帧画布」与播放页「更多」里的同名开关同步。\n\n'
+            '进入画中画时会自动关闭插帧，退出画中画后保持关闭。\n\n'
+            '插帧开启时，MKV 内嵌 ASS/SSA 字幕和手动导入的外挂字幕（ASS/SSA/SRT）由独立字幕层绘制、不参与插帧；其他字幕（内嵌图形字幕、网络流字幕等）仍由 mpv 烧录进画面，可能有轻微闪烁。\n\n'
+            '帧生成：ZeroFG（https://github.com/ZeroFGLabs/ZeroFG）',
+            style: TextStyle(height: 1.4),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _aboutBody() {
     return ListView(
       children: [
@@ -998,6 +1024,7 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage>
       _SettingsGroup.player => _playerBody(),
       _SettingsGroup.gesture => _gestureBody(),
       _SettingsGroup.subtitle => _subtitleBody(),
+      _SettingsGroup.interp => _interpBody(),
       _SettingsGroup.about => _aboutBody(),
     };
     return Scaffold(

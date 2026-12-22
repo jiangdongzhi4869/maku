@@ -189,6 +189,7 @@ class MpvEngine(private val context: Context) {
             // surface.
             lib.setPropertyString("vid", "no")
             lib.setPropertyString("vid", "auto")
+            if (paused) schedulePausedRedraw()
         }
     }
 
@@ -199,12 +200,17 @@ class MpvEngine(private val context: Context) {
     }
 
     fun detachSurface() {
+        surface = null
         val lib = mpv ?: return
         try {
             lib.detachSurface()
         } catch (_: Exception) {
         }
-        surface = null
+    }
+
+    /** Hides/shows mpv's own subtitle rendering (independent subtitle layer active). */
+    fun setSubtitleVisibility(visible: Boolean) {
+        mpv?.setPropertyString("sub-visibility", if (visible) "yes" else "no")
     }
 
     fun load(path: String, userAgent: String = "", referrer: String = "") {
@@ -356,6 +362,7 @@ class MpvEngine(private val context: Context) {
                 "codec" to t["codec"]?.string,
                 "selected" to (t["selected"]?.boolean ?: false),
                 "external" to (t["external"]?.boolean ?: false),
+                "externalFilename" to t["external-filename"]?.string,
                 "default" to (t["default"]?.boolean ?: false),
                 "forced" to (t["forced"]?.boolean ?: false),
             )

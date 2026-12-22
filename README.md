@@ -24,7 +24,16 @@ inspired by [Reex](https://gitee.com/lntls/reex) 1.8.9. Requires **Android 15 (A
 
 ### Playback
 - libmpv (mpv + FFmpeg) core wrapped by a custom Kotlin engine (`MpvEngine`)
-- Video is rendered into a Flutter texture, so rotation and PiP resizes don't recreate the surface
+- Native Vulkan output pipeline (`android/app/src/main/cpp`, libmakuplayer.so): mpv renders into
+  an ImageReader surface, a native Vulkan renderer presents to a Flutter `Texture`, so rotation and
+  PiP never recreate the renderer
+- Frame interpolation 2× (ZeroFG): off by default; toggle in player 更多 → 插帧 → 「插帧 2×」.
+  The render domain follows the video resolution (long side clamped to 1280–1920, even); the
+  default half-size work canvas can be switched to full-size in 更多 or Settings → 插帧. Entering
+  picture-in-picture turns interpolation off (and it stays off after leaving PiP)
+- Independent subtitle layer (libass, same libmpv symbols): embedded MKV ASS/SSA tracks and
+  external subtitle files (ASS/SSA, SRT converted to ASS) are drawn in Vulkan separately from the
+  interpolated frames; other subtitles (embedded bitmap/SRT, network streams) stay burned in by mpv
 - Decoder mode: MediaCodec hardware, MediaCodec copy, auto-safe, or FFmpeg software decoding
 - Picture size: fit, fill (crop), stretch, unscaled (1:1 pixels), 16:9 / 4:3 / 1:1
 - Rotate 180° (real display rotation) and horizontal mirror (GLSL hook shader)
@@ -48,6 +57,8 @@ Each gesture can be disabled in Settings → Gestures.
 - Automatic loading of same-name external subtitles; external subtitle picker (SAF)
 - Built-in MiSans subtitle font; optional third-party TTF / OTF font import
 - Subtitle style: size, text / outline colors, outline size, shadow, bold, override ASS styles
+  (applies to mpv burned-in subtitles; the independent subtitle layer used with interpolation
+  keeps the subtitles' own styling for now)
 - Audio / subtitle track selection and ±delay adjustment
 
 ### More player features
@@ -70,7 +81,8 @@ Each gesture can be disabled in Settings → Gestures.
 - Add / edit / delete network sources; sources and credentials are stored only on the device
 
 ### Settings
-- Groups: Library, Playback history, Screenshots, Player, Gestures, Subtitles, About
+- Groups: Library, Playback history, Screenshots, Player, Gestures, Subtitles, Frame interpolation
+  (插帧: full-size interpolation canvas), About
 - About → Privacy & permissions page, plus the MiSans license
 - Permission reminder banner at the top of Settings ("N features off") when a manual permission is
   missing (media reading, picture-in-picture, all-files access, modify system settings). Tapping the
@@ -101,13 +113,17 @@ screenshots remain until you delete them. See About → Privacy & permissions in
   `settings_page.dart`, `screenshots_page.dart`, `network_page.dart`, `iptv_page.dart`,
   `net_browser_page.dart`, `mpv.dart` (MethodChannel bridge), `store.dart`, `thumbnail.dart`, `format.dart`
 - `android/app/src/main/kotlin/io/github/jiangdongzhi4869/maku/`: `MainActivity.kt` (MethodChannel),
-  `MpvEngine.kt`, `MpvViewFactory.kt`, `VideoStore.kt`, `Thumbnails.kt`, `Screenshots.kt`,
-  `SmbSupport.kt`, `FontSupport.kt`
+  `MpvEngine.kt`, `PlayerSession.kt` (Vulkan/ImageReader output path), `VulkanBridge.kt` (JNI),
+  `MpvViewFactory.kt`, `VideoStore.kt`, `Thumbnails.kt`, `Screenshots.kt`, `SmbSupport.kt`,
+  `FontSupport.kt`
+- `android/app/src/main/cpp/`: `player_renderer.cpp` (Vulkan renderer + ZeroFG interpolation),
+  `subtitle_layer.cpp/.h` (MKV ASS extraction, external ASS/SSA/SRT, libass), `third_party/zerofg/`
+  (vendored ZeroFG), `third_party/mpv/` (link-time libmpv + minimal headers)
 
 ## Build
 Requirements:
 - Flutter 3.50.3 (Dart 3.14.3)
-- Android SDK: platform 37 (compileSdk 37, targetSdk 37, minSdk 35 / Android 15), build-tools 37.0.0, NDK 27.0.12077973
+- Android SDK: platform 37 (compileSdk 37, targetSdk 37, minSdk 35 / Android 15), build-tools 37.0.0, NDK 30.0.16248370 (clang 21, matches the libmpv AAR's libc++), CMake 3.22.1
 - JDK 17
 
 ```sh
@@ -125,7 +141,10 @@ Debug builds use the application ID `io.github.jiangdongzhi4869.maku.debug` and 
 
 ## Known limitations & roadmap
 - UI theme polish (including a more translucent playlist sheet) is planned
-- Frame interpolation is being prototyped separately (AI model + Vulkan pipeline); not integrated yet
+- Frame interpolation (ZeroFG) works with embedded MKV ASS/SSA and external ASS/SSA/SRT subtitles
+  through the independent layer; other subtitles (embedded SRT/PGS, network streams) are still
+  burned in by mpv and may flicker slightly with interpolation on. Subtitle style settings do not
+  apply to the independent layer yet, and screenshots may not include independent-layer subtitles
 - SMB playback has not been verified on a real SMB server yet
 
 ## License
@@ -148,6 +167,15 @@ contributors.
 - **NextPlayer** — <https://github.com/anilbeesetti/nextplayer> (GPL-3.0). Some feature designs were
   inspired by NextPlayer, such as the thumbnail generation strategies and the system
   picture-in-picture permission check.
+
+### Frame interpolation — ZeroFG
+ZeroFG — frame generation for mobile GPUs<br>
+<https://github.com/ZeroFGLabs/ZeroFG><br>
+Copyright 2026 hy300leosquizz and the ZeroFG contributors<br>
+Version: 1.3.0 (commit 1e4b887)<br>
+Used under: Apache-2.0<br>
+Local changes: none (vendored unmodified under `android/app/src/main/cpp/third_party/zerofg`,
+including its `LICENSE`, `LICENSE-GPL-2.0` and `ATTRIBUTION.md`).
 
 ### Playback engine — libmpv AAR
 Source: [midasvo/libmpv-android](https://github.com/midasvo/libmpv-android) (a fork of

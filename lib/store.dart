@@ -124,6 +124,11 @@ class PlayerSettings {
 
   /// 「快速定位」 (like Reex): seek to keyframes for speed (lower precision).
   bool fastSeek = false;
+
+  /// 「全尺寸插帧画布」: false = half-size work canvas (default, faster and
+  /// more stable); true = full-size (sharper, heavier). Shared between the
+  /// Settings → 插帧 page and the player's 更多 sheet.
+  bool interpFullSize = false;
   final SubtitleSettings sub = SubtitleSettings();
 
   Map<String, Object?> toJson() => {
@@ -141,6 +146,7 @@ class PlayerSettings {
         'hwdec': hwdec,
         'scaleMode': scaleMode,
         'fastSeek': fastSeek,
+        'interpFullSize': interpFullSize,
       };
 
   void applyJson(Map<String, Object?> j) {
@@ -158,6 +164,7 @@ class PlayerSettings {
     hwdec = j['hwdec'] as String? ?? hwdec;
     scaleMode = j['scaleMode'] as String? ?? scaleMode;
     fastSeek = j['fastSeek'] as bool? ?? fastSeek;
+    interpFullSize = j['interpFullSize'] as bool? ?? interpFullSize;
   }
 }
 

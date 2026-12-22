@@ -62,6 +62,7 @@ class Track {
     this.codec,
     required this.selected,
     required this.external,
+    this.externalFilename,
     required this.defaultTrack,
     required this.forced,
   });
@@ -73,6 +74,9 @@ class Track {
   final String? codec;
   final bool selected;
   final bool external;
+
+  /// Local path of an external subtitle file (mpv `external-filename`).
+  final String? externalFilename;
   final bool defaultTrack;
   final bool forced;
 
@@ -84,6 +88,7 @@ class Track {
         codec: m['codec'] as String?,
         selected: (m['selected'] as bool?) ?? false,
         external: (m['external'] as bool?) ?? false,
+        externalFilename: m['externalFilename'] as String?,
         defaultTrack: (m['default'] as bool?) ?? false,
         forced: (m['forced'] as bool?) ?? false,
       );
@@ -278,7 +283,8 @@ class MakuMpv {
   Future<void> release() => channel.invokeMethod<void>('release');
 
   /// Creates a Flutter texture backed by an Android SurfaceTexture and attaches
-  /// it to mpv as the video output surface. Returns the Flutter texture id.
+  /// the native renderer (or mpv directly as a fallback) to it. [width] and
+  /// [height] are the fixed video domain size. Returns the Flutter texture id.
   Future<int> createVideoTexture(int width, int height) async =>
       (await channel.invokeMethod<int>('createVideoTexture', {
         'width': width,
@@ -286,13 +292,53 @@ class MakuMpv {
       })) ??
       0;
 
-  /// Updates the video texture buffer size and mpv's surface size (physical
-  /// pixels) after a window resize / rotation / PiP transition.
+  /// Rebuilds the video texture / native renderer at a new video domain size
+  /// (physical pixels), e.g. when the actual video size differs from the guess
+  /// or the playlist switches to a video of another resolution.
   Future<void> resizeVideoTexture(int width, int height) =>
       channel.invokeMethod<void>('resizeVideoTexture', {
         'width': width,
         'height': height,
       });
+
+  /// Enables / disables 2x frame interpolation (ZeroFG). Returns false when
+  /// the native Vulkan renderer is unavailable on this device.
+  Future<bool> setInterpolation(bool enabled) async =>
+      (await channel.invokeMethod<bool>('setInterpolation', {'enabled': enabled})) ?? false;
+
+  /// false = half-size interpolation work canvas (default), true = full-size.
+  Future<bool> setInterpolationFullSize(bool fullSize) async =>
+      (await channel.invokeMethod<bool>('setInterpolationFullSize', {'fullSize': fullSize})) ??
+      false;
+
+  /// Selects the independent subtitle layer source. Null values clear it (mpv
+  /// then renders / burns subtitles as usual). [videoPath] is a local video
+  /// file for embedded MKV ASS/SSA extraction, [externalPath] an external
+  /// subtitle file (ASS/SSA directly, SRT converted to ASS), [trackTitle] /
+  /// [trackLang] / [codec] / [assIndex] describe the mpv-selected subtitle
+  /// track. Returns whether the independent layer is active.
+  Future<bool> setSubtitleSource({
+    String? videoPath,
+    String? externalPath,
+    String? trackTitle,
+    String? trackLang,
+    String? codec,
+    int assIndex = -1,
+  }) async =>
+      (await channel.invokeMethod<bool>('setSubtitleSource', {
+        'videoPath': videoPath,
+        'externalPath': externalPath,
+        'trackTitle': trackTitle,
+        'trackLang': trackLang,
+        'codec': codec,
+        'assIndex': assIndex,
+      })) ??
+      false;
+
+  /// Subtitle delay in seconds (positive shows subtitles later) for the
+  /// independent subtitle layer.
+  Future<void> setSubtitleDelay(double seconds) =>
+      channel.invokeMethod<void>('setSubtitleDelay', {'seconds': seconds});
 
   /// Opens the system document picker and copies the chosen subtitle file to
   /// the app cache. Returns the local path, or null if the user cancelled.

@@ -37,12 +37,22 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 class MainActivity : FlutterActivity() {
 
     private var channel: MethodChannel? = null
     private var mpvEngine: MpvEngine? = null
+    private var playerSession: PlayerSession? = null
+
+    // All mpv / Vulkan renderer calls run on one serial worker thread so the
+    // UI thread never blocks (subtitle extraction, renderer rebuild) and the
+    // renderer lifecycle stays ordered with mpv calls (FIFO per page).
+    private val worker = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "maku-session").apply { isDaemon = true }
+    }
+    private var textureGeneration = 0
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingSubtitleResult: MethodChannel.Result? = null
     private var subtitlePickerOrientation: Int? = null
@@ -93,12 +103,16 @@ class MainActivity : FlutterActivity() {
 
         val engine = MpvEngine(applicationContext)
         mpvEngine = engine
+        val session = PlayerSession(applicationContext, engine)
+        playerSession = session
 
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "maku/mpv")
         this.channel = channel
         textureRegistry = flutterEngine.renderer
 
         engine.onProperty = { name, value ->
+            // Subtitle layer clock: mpv media time drives libass rendering.
+            if (name == "time-pos" && value is Number) session.setMediaTime(value.toDouble())
             mainHandler.post { channel.invokeMethod("property", mapOf("name" to name, "value" to value)) }
         }
         engine.onFileLoaded = {
@@ -110,49 +124,82 @@ class MainActivity : FlutterActivity() {
 
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
-                "init" -> {
-                    try {
-                        engine.ensureInit()
-                        result.success(null)
-                    } catch (e: Exception) {
-                        result.error("mpv_init_failed", e.message, null)
-                    }
+                "init" -> runOnWorker(result, "mpv_init_failed") {
+                    engine.ensureInit()
+                    null
                 }
                 "load" -> {
-                    engine.load(
-                        call.argument<String>("path")!!,
-                        call.argument<String>("userAgent") ?: "",
-                        call.argument<String>("referrer") ?: "",
-                    )
-                    result.success(null)
+                    val path = call.argument<String>("path")!!
+                    val userAgent = call.argument<String>("userAgent") ?: ""
+                    val referrer = call.argument<String>("referrer") ?: ""
+                    runOnWorker(result, "load_failed") {
+                        engine.load(path, userAgent, referrer)
+                        null
+                    }
                 }
                 "setPause" -> {
-                    engine.setPause(call.argument<Boolean>("pause")!!)
-                    result.success(null)
+                    val pause = call.argument<Boolean>("pause")!!
+                    runOnWorker(result, "pause_failed") {
+                        engine.setPause(pause)
+                        null
+                    }
                 }
                 "seek" -> {
-                    engine.seek(call.argument<Double>("position")!!)
-                    result.success(null)
+                    val position = call.argument<Double>("position")!!
+                    runOnWorker(result, "seek_failed") {
+                        engine.seek(position)
+                        null
+                    }
                 }
                 "command" -> {
-                    engine.command(call.argument<List<String>>("args")!!)
-                    result.success(null)
+                    val args = call.argument<List<String>>("args")!!
+                    runOnWorker(result, "command_failed") {
+                        engine.command(args)
+                        null
+                    }
                 }
                 "setProperty" -> {
-                    engine.setProperty(
-                        call.argument<String>("name")!!,
-                        call.argument<String>("value")!!,
-                    )
-                    result.success(null)
+                    val name = call.argument<String>("name")!!
+                    val value = call.argument<String>("value")!!
+                    runOnWorker(result, "set_property_failed") {
+                        engine.setProperty(name, value)
+                        null
+                    }
                 }
-                "getTracks" -> {
-                    result.success(engine.getTracks())
+                "getTracks" -> runOnWorker(result, "tracks_failed") { engine.getTracks() }
+                "getVideoInfo" -> runOnWorker(result, "video_info_failed") { engine.getVideoInfo() }
+                "mirrorShader" -> runOnWorker(result, "mirror_shader_failed") {
+                    engine.mirrorShaderPath()
                 }
-                "getVideoInfo" -> {
-                    result.success(engine.getVideoInfo())
+                "setInterpolation" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    runOnWorker(result, "interp_failed") { session.setInterpolation(enabled) }
                 }
-                "mirrorShader" -> {
-                    result.success(engine.mirrorShaderPath())
+                "setInterpolationFullSize" -> {
+                    val fullSize = call.argument<Boolean>("fullSize") ?: false
+                    runOnWorker(result, "interp_size_failed") {
+                        session.setInterpolationFullSize(fullSize)
+                    }
+                }
+                "setSubtitleSource" -> {
+                    val videoPath = call.argument<String>("videoPath")
+                    val externalPath = call.argument<String>("externalPath")
+                    val trackTitle = call.argument<String>("trackTitle")
+                    val trackLang = call.argument<String>("trackLang")
+                    val codec = call.argument<String>("codec")
+                    val assIndex = call.argument<Int>("assIndex") ?: -1
+                    runOnWorker(result, "subtitle_source_failed") {
+                        session.setSubtitleSource(
+                            videoPath, externalPath, trackTitle, trackLang, codec, assIndex,
+                        )
+                    }
+                }
+                "setSubtitleDelay" -> {
+                    val seconds = call.argument<Double>("seconds") ?: 0.0
+                    runOnWorker(result, "subtitle_delay_failed") {
+                        session.setSubtitleDelay(seconds)
+                        null
+                    }
                 }
                 "smbList" -> {
                     val url = call.argument<String>("url") ?: ""
@@ -239,8 +286,7 @@ class MainActivity : FlutterActivity() {
                     result.success(setVolumePercent(call.argument<Double>("percent") ?: 100.0))
                 }
                 "release" -> {
-                    engine.release()
-                    releaseVideoTexture()
+                    teardownPlaybackAsync()
                     result.success(null)
                 }
                 "createVideoTexture" -> createVideoTexture(
@@ -328,6 +374,23 @@ class MainActivity : FlutterActivity() {
             "maku/mpv_view",
             MpvViewFactory(engine),
         )
+    }
+
+    /** Runs [block] on the serial session worker and replies to Flutter on the main thread. */
+    private fun runOnWorker(
+        result: MethodChannel.Result,
+        errorCode: String,
+        block: () -> Any?,
+    ) {
+        worker.execute {
+            try {
+                val value = block()
+                mainHandler.post { result.success(value) }
+            } catch (t: Throwable) {
+                android.util.Log.e("maku", "$errorCode: $t")
+                mainHandler.post { result.error(errorCode, t.message ?: "$t", null) }
+            }
+        }
     }
 
     // minSdk 35: READ_MEDIA_VIDEO is always available.
@@ -969,11 +1032,7 @@ class MainActivity : FlutterActivity() {
         if (pipPlaybackStopped) return
         pipPlaybackStopped = true
         android.util.Log.i("maku", "stopping playback after PiP close")
-        try {
-            mpvEngine?.release()
-        } catch (_: Exception) {
-        }
-        releaseVideoTexture()
+        teardownPlaybackAsync()
         try {
             resetBrightness()
         } catch (_: Exception) {
@@ -1012,58 +1071,123 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
-    // ---- texture based video surface (for PiP / rotation stability) ----
+    // ---- texture based video surface (ZeroFG renderer / PiP / rotation stability) ----
 
+    /**
+     * Creates the Flutter SurfaceTexture on the main thread, then hands the
+     * Surface to the session worker: the native Vulkan renderer (swapchain on
+     * this Surface) and the ImageReader feeding mpv are created there, and the
+     * reply is only sent once the render path is attached. This keeps
+     * createVideoTexture -> init -> load strictly ordered.
+     */
     private fun createVideoTexture(width: Int, height: Int, result: MethodChannel.Result) {
         val registry = textureRegistry
         if (registry == null) {
             result.error("no_registry", "Flutter texture registry unavailable", null)
             return
         }
-        releaseVideoTexture()
+        val w = width.coerceIn(64, 4096)
+        val h = height.coerceIn(64, 4096)
+        val prevEntry = videoTextureEntry
+        val prevSurface = videoTextureSurface
+        videoTextureEntry = null
+        videoTextureSurface = null
         try {
-            val w = width.coerceIn(64, 4096)
-            val h = height.coerceIn(64, 4096)
             val entry = registry.createSurfaceTexture()
             entry.surfaceTexture().setDefaultBufferSize(w, h)
             val surface = Surface(entry.surfaceTexture())
             videoTextureEntry = entry
             videoTextureSurface = surface
-            mpvEngine?.setSurfaceSize(w, h)
-            mpvEngine?.attachSurface(surface)
+            val gen = ++textureGeneration
+            val session = playerSession
+            worker.execute {
+                // Tear down whatever the previous page left attached.
+                try {
+                    session?.resetSession()
+                } catch (t: Throwable) {
+                    android.util.Log.w("maku", "resetSession: $t")
+                }
+                if (prevSurface != null || prevEntry != null) {
+                    mainHandler.post { releaseTextureObjects(prevSurface, prevEntry) }
+                }
+                if (gen == textureGeneration && session != null) {
+                    try {
+                        session.onSurfaceChanged(surface, w, h)
+                    } catch (t: Throwable) {
+                        android.util.Log.e("maku", "onSurfaceChanged failed: $t")
+                    }
+                }
+                mainHandler.post { result.success(entry.id()) }
+            }
             android.util.Log.i("maku", "createVideoTexture id=${entry.id()} ${w}x$h")
-            result.success(entry.id())
         } catch (e: Exception) {
-            releaseVideoTexture()
+            releaseTextureObjects(videoTextureSurface, videoTextureEntry)
+            videoTextureSurface = null
+            videoTextureEntry = null
             result.error("texture_failed", e.message ?: "$e", null)
         }
     }
 
     private fun resizeVideoTexture(width: Int, height: Int) {
         val entry = videoTextureEntry ?: return
+        val surface = videoTextureSurface ?: return
         if (width <= 0 || height <= 0) return
         val w = width.coerceIn(64, 4096)
         val h = height.coerceIn(64, 4096)
         try {
             entry.surfaceTexture().setDefaultBufferSize(w, h)
-            mpvEngine?.setSurfaceSize(w, h)
+            val session = playerSession
+            worker.execute {
+                try {
+                    // Rebuilds the renderer / ImageReader at the new video domain size.
+                    session?.onSurfaceChanged(surface, w, h)
+                    android.util.Log.i("maku", "resizeVideoTexture ${w}x$h applied")
+                } catch (t: Throwable) {
+                    android.util.Log.e("maku", "resizeVideoTexture apply failed: $t")
+                }
+            }
             android.util.Log.i("maku", "resizeVideoTexture ${w}x$h")
         } catch (e: Exception) {
             android.util.Log.i("maku", "resizeVideoTexture failed: $e")
         }
     }
 
-    private fun releaseVideoTexture() {
-        try {
-            videoTextureSurface?.release()
-        } catch (_: Exception) {
-        }
-        try {
-            videoTextureEntry?.release()
-        } catch (_: Exception) {
-        }
-        videoTextureSurface = null
+    /** Tears down renderer + mpv on the worker, then frees Surface/Texture on the main thread. */
+    private fun teardownPlaybackAsync() {
+        val entry = videoTextureEntry
+        val surface = videoTextureSurface
         videoTextureEntry = null
+        videoTextureSurface = null
+        textureGeneration++
+        val session = playerSession
+        val engine = mpvEngine
+        worker.execute {
+            try {
+                session?.teardown()
+            } catch (t: Throwable) {
+                android.util.Log.w("maku", "session teardown: $t")
+            }
+            try {
+                engine?.release()
+            } catch (t: Throwable) {
+                android.util.Log.w("maku", "mpv release: $t")
+            }
+            mainHandler.post { releaseTextureObjects(surface, entry) }
+        }
+    }
+
+    private fun releaseTextureObjects(
+        surface: Surface?,
+        entry: TextureRegistry.SurfaceTextureEntry?,
+    ) {
+        try {
+            surface?.release()
+        } catch (_: Exception) {
+        }
+        try {
+            entry?.release()
+        } catch (_: Exception) {
+        }
     }
 
     /**

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -84,14 +85,18 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   // Video transform: horizontal mirror and portrait flag (hides the rotate
   // button for portrait videos).
   bool _mirrored = false;
-  // Flutter texture showing mpv output (like Reex): scales with the Flutter
-  // scene during rotation / PiP resizes without native surface recreation.
+  // Frame interpolation state: session toggle (default off every page open)
+  // and independent subtitle layer sync bookkeeping.
+  bool _interpOn = false;
+  Timer? _subSyncTimer;
+  String? _lastSubSourceKey;
+  // Flutter texture showing the video domain output (native Vulkan renderer /
+  // ZeroFG interpolation or mpv fallback). Displayed by Flutter's Texture
+  // widget; the domain follows the video resolution, independent of the
+  // window size, so rotation / PiP never rebuilds the renderer.
   int? _textureId;
   int _texW = 0;
   int _texH = 0;
-  int _layoutPhysW = 0;
-  int _layoutPhysH = 0;
-  Timer? _resizeTimer;
   // Frozen frame shown over the video surface while it is being recreated
   // around the subtitle picker / orientation change.
   String? _coverPath;
@@ -182,49 +187,53 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     if (uiPortrait != _videoPortrait) _applyOrientation(_videoPortrait);
   }
 
-  /// Creates the Flutter texture that mpv renders into. Must happen before
-  /// mpv is initialised so the engine attaches it and loads into it.
+  static int _even(int v) => ((v + 1) ~/ 2) * 2;
+
+  /// Render / interpolation domain: follows the video resolution, long side
+  /// clamped to 1280..1920 and rounded to even pixels (portrait videos work
+  /// the same way). Independent of the window size, so rotation and PiP never
+  /// rebuild the renderer; PiP uses the same domain texture scaled by Flutter.
+  (int, int) _videoDomain() {
+    var vw = _videoDw;
+    var vh = _videoDh;
+    if (vw <= 0 || vh <= 0) {
+      vw = _current.width;
+      vh = _current.height;
+    }
+    if (vw <= 0 || vh <= 0) {
+      vw = 1920;
+      vh = 1080;
+    }
+    final longSide = math.max(vw, vh);
+    double scale = 1.0;
+    if (longSide > 1920) {
+      scale = 1920 / longSide;
+    } else if (longSide < 1280) {
+      scale = 1280 / longSide;
+    }
+    final w = _even((vw * scale).round()).clamp(64, 4096);
+    final h = _even((vh * scale).round()).clamp(64, 4096);
+    return (w, h);
+  }
+
+  /// Creates the video-domain Flutter texture (native renderer on top of it).
+  /// Must happen before mpv is initialised so the engine attaches it and loads
+  /// into it.
   Future<void> _ensureTexture() async {
     if (_textureId != null) return;
-    final size = MediaQuery.sizeOf(context);
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    var w = (size.width * dpr).round();
-    var h = (size.height * dpr).round();
-    if (w < 64 || h < 64) {
-      w = 1280;
-      h = 720;
-    }
-    w = w.clamp(64, 4096) & ~1;
-    h = h.clamp(64, 4096) & ~1;
-    _layoutPhysW = w;
-    _layoutPhysH = h;
+    final (w, h) = _videoDomain();
     final id = await MakuMpv.instance.createVideoTexture(w, h);
     _texW = w;
     _texH = h;
     if (mounted) setState(() => _textureId = id);
   }
 
-  /// Updates the mpv texture buffer to match the player layout. While a PiP
-  /// window is being dragged/resized (same aspect ratio) Flutter scales the
-  /// existing texture and the buffer is updated once resizing settles; when
-  /// the aspect changes (entering/exiting PiP) the buffer is updated at once.
-  void _onLayoutSize(Size size, double dpr) {
-    var w = (size.width * dpr).round();
-    var h = (size.height * dpr).round();
-    if (w < 64 || h < 64) return;
-    w = w.clamp(64, 4096) & ~1;
-    h = h.clamp(64, 4096) & ~1;
-    if (w == _layoutPhysW && h == _layoutPhysH) return;
-    final aspectChanged = _layoutPhysW > 0 &&
-        _layoutPhysH > 0 &&
-        ((w / _layoutPhysW) - (h / _layoutPhysH)).abs() > 0.04;
-    _layoutPhysW = w;
-    _layoutPhysH = h;
-    _resizeTimer?.cancel();
-    final delay = (_inPip && !aspectChanged) ? 200 : 0;
-    _resizeTimer = Timer(Duration(milliseconds: delay), () {
-      if (mounted) _applyTextureSize(_layoutPhysW, _layoutPhysH);
-    });
+  /// Rebuilds the renderer when the video domain changes (actual video size
+  /// learned from mpv, or the playlist switches to another resolution).
+  void _updateVideoDomain() {
+    if (_textureId == null) return;
+    final (w, h) = _videoDomain();
+    if (w != _texW || h != _texH) _applyTextureSize(w, h);
   }
 
   Future<void> _applyTextureSize(int w, int h) async {
@@ -242,6 +251,11 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   Future<void> _start() async {
     try {
       await _ensureTexture();
+      // Frame interpolation is off every time the player opens (the switch is
+      // in 更多); the full-size canvas choice is a persisted setting.
+      await MakuMpv.instance.setInterpolationFullSize(_p.interpFullSize);
+      await MakuMpv.instance.setSubtitleDelay(0);
+      await MakuMpv.instance.setSubtitleSource();
       await MakuMpv.instance.init();
       // Volume is controlled through the system media stream, keep mpv at 100%.
       await MakuMpv.instance.setProperty('volume', '100');
@@ -283,8 +297,111 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   Future<void> _refreshTracks() async {
     try {
       final tracks = await MakuMpv.instance.getTracks();
-      if (mounted) setState(() => _tracks = tracks);
+      if (mounted) {
+        setState(() => _tracks = tracks);
+        _scheduleSubtitleLayerSync();
+      }
     } catch (_) {}
+  }
+
+  /// Debounces subtitle layer updates: mpv emits several track-list changes
+  /// around load / track restore.
+  void _scheduleSubtitleLayerSync() {
+    _subSyncTimer?.cancel();
+    _subSyncTimer = Timer(const Duration(milliseconds: 150), () {
+      if (mounted) _syncSubtitleLayer();
+    });
+  }
+
+  /// Decides what the native independent subtitle layer should draw:
+  /// external subtitles (ASS/SSA/SRT, local files) and embedded MKV ASS/SSA
+  /// tracks go through libass outside the interpolation pipeline; everything
+  /// else (embedded SRT/PGS, network streams, subtitles off) falls back to
+  /// mpv's own burned-in rendering.
+  Future<void> _syncSubtitleLayer() async {
+    Track? sel;
+    for (final t in _tracks) {
+      if (t.type == 'sub' && t.selected) {
+        sel = t;
+        break;
+      }
+    }
+    String? videoPath;
+    String? externalPath;
+    String? title;
+    String? lang;
+    String? codec;
+    var assIndex = -1;
+    if (sel != null) {
+      title = sel.title;
+      lang = sel.lang;
+      codec = sel.codec;
+      final c = (codec ?? '').toLowerCase();
+      if (sel.external) {
+        var p = sel.externalFilename ?? '';
+        if (p.isEmpty && _externalSubPath != null) p = _externalSubPath!;
+        if (p.isNotEmpty && !p.contains('://')) externalPath = p;
+      } else if (c == 'ass' || c == 'ssa') {
+        if (!_isNetworkPath) videoPath = _currentPath;
+        var idx = 0;
+        for (final t in _tracks) {
+          if (t.type != 'sub' || t.external) continue;
+          final tc = (t.codec ?? '').toLowerCase();
+          if (tc == 'ass' || tc == 'ssa') {
+            if (t.id == sel.id) {
+              assIndex = idx;
+              break;
+            }
+            idx++;
+          }
+        }
+      }
+    }
+    final key = '${videoPath ?? ''}|${externalPath ?? ''}|${title ?? ''}|'
+        '${lang ?? ''}|${codec ?? ''}|$assIndex';
+    if (key == _lastSubSourceKey) return;
+    _lastSubSourceKey = key;
+    try {
+      await MakuMpv.instance.setSubtitleSource(
+        videoPath: videoPath,
+        externalPath: externalPath,
+        trackTitle: title,
+        trackLang: lang,
+        codec: codec,
+        assIndex: assIndex,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _setInterpolation(bool on) async {
+    if (on == _interpOn) return;
+    if (on && _inPip) return;
+    setState(() => _interpOn = on);
+    try {
+      final ok = await MakuMpv.instance.setInterpolation(on);
+      if (!ok && on) {
+        if (mounted) setState(() => _interpOn = false);
+        _showOsd('插帧不可用（设备不支持）');
+        return;
+      }
+      _showOsd(on ? '插帧 2×：开' : '插帧 2×：关');
+    } catch (_) {
+      if (on) {
+        if (mounted) setState(() => _interpOn = false);
+        _showOsd('插帧不可用');
+      }
+    }
+  }
+
+  Future<void> _setInterpFullSize(bool full) async {
+    if (_p.interpFullSize != full) {
+      setState(() => _p.interpFullSize = full);
+      await MakuStore.instance.saveSettings();
+    }
+    try {
+      await MakuMpv.instance.setInterpolationFullSize(full);
+    } catch (_) {}
+    _showOsd(full ? '全尺寸插帧画布：开' : '全尺寸插帧画布：关');
   }
 
   Future<void> _onMpvCall(MethodCall call) async {
@@ -364,9 +481,13 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
           _statsPage = 0;
           MakuMpv.instance.command(['script-binding', 'stats/display-stats-toggle']);
         }
+        final interpWasOn = _interpOn;
         setState(() {
           _inPip = inPip;
           if (inPip) {
+            // Frame interpolation is forced off in picture-in-picture and
+            // stays off after leaving PiP.
+            _interpOn = false;
             _controlsVisible = false;
             _osd = null;
             _shotPreview = null;
@@ -375,6 +496,9 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
             _controlsVisible = true;
           }
         });
+        if (inPip && interpWasOn) {
+          unawaited(MakuMpv.instance.setInterpolation(false).catchError((_) => false));
+        }
         if (!inPip) _scheduleHide();
       case 'pipCloseRequested':
         // The system PiP close (X) button was tapped: persist the exact
@@ -388,7 +512,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     _saveTimer?.cancel();
     _startFallbackTimer?.cancel();
     _skipFailedTimer?.cancel();
-    _resizeTimer?.cancel();
+    _subSyncTimer?.cancel();
     _saveState();
     _hideTimer?.cancel();
     _osdTimer?.cancel();
@@ -522,6 +646,8 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     _hideTimer?.cancel();
     _osdTimer?.cancel();
     _skipFailedTimer?.cancel();
+    _subSyncTimer?.cancel();
+    _lastSubSourceKey = null;
     final statsWasOn = _statsPage != 0;
     setState(() {
       _index = i;
@@ -550,6 +676,8 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
       if (statsWasOn) {
         await MakuMpv.instance.command(['script-binding', 'stats/display-stats-toggle']);
       }
+      await MakuMpv.instance.setSubtitleSource();
+      await MakuMpv.instance.setSubtitleDelay(0);
       await MakuMpv.instance.setProperty('sub-delay', '0.00');
       await MakuMpv.instance.setProperty('audio-delay', '0.00');
       await MakuMpv.instance.setProperty('options/glsl-shaders', '');
@@ -640,6 +768,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     if (entry.subDelay != null && entry.subDelay != 0) {
       _subDelay = entry.subDelay!;
       await MakuMpv.instance.setProperty('sub-delay', _subDelay.toStringAsFixed(2));
+      await MakuMpv.instance.setSubtitleDelay(_subDelay);
     }
     if (entry.audioDelay != null && entry.audioDelay != 0) {
       _audioDelay = entry.audioDelay!;
@@ -1069,6 +1198,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
             _orientationKnown = true;
             _videoPortrait = dh > dw;
           });
+          _updateVideoDomain();
           _applyOrientationIfNeeded();
           return;
         }
@@ -1223,6 +1353,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                       sub = v;
                       setState(() => _subDelay = v);
                       MakuMpv.instance.setProperty('sub-delay', v.toStringAsFixed(2));
+                      MakuMpv.instance.setSubtitleDelay(v);
                       _saveState();
                     }),
                     block('音轨延迟', aud, (v) {
@@ -1341,57 +1472,81 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) {
-        final theme = Theme.of(ctx);
-        Widget header(String title) => Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-              child: Text(
-                title,
-                style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary),
-              ),
-            );
-        Widget item(IconData icon, String title, VoidCallback onTap, {String? trailing}) =>
-            ListTile(
-              leading: Icon(icon),
-              title: Text(title),
-              trailing: trailing == null ? null : Text(trailing),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                onTap();
-              },
-            );
-        return SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.9),
-            child: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.only(bottom: 12),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                  child: Text('更多', style: theme.textTheme.titleMedium),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final theme = Theme.of(ctx);
+          Widget header(String title) => Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                child: Text(
+                  title,
+                  style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary),
                 ),
-                header('字幕与音轨'),
-                item(Icons.subtitles_outlined, '字幕', () => _showTrackSheet(subtitle: true)),
-                item(Icons.audiotrack_outlined, '音轨', () => _showTrackSheet(subtitle: false)),
-                item(Icons.timer_outlined, '延迟调整', _showDelaySheet),
-                item(
-                  Icons.speed,
-                  '播放倍速',
-                  _showSpeedSheet,
-                  trailing: '${_speed.toStringAsFixed(2)}x',
-                ),
-                header('画面'),
-                item(Icons.aspect_ratio, '画面尺寸', _showScaleSheet),
-                item(
-                  Icons.flip,
-                  '镜像反转',
-                  _toggleMirror,
-                  trailing: _mirrored ? '开' : '关',
-                ),
-                if (showRotate)
-                  item(Icons.screen_rotation, '旋转 180°', _rotateScreen),
-                header('统计'),
+              );
+          Widget item(IconData icon, String title, VoidCallback onTap, {String? trailing}) =>
+              ListTile(
+                leading: Icon(icon),
+                title: Text(title),
+                trailing: trailing == null ? null : Text(trailing),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  onTap();
+                },
+              );
+          return SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.9),
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.only(bottom: 12),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                    child: Text('更多', style: theme.textTheme.titleMedium),
+                  ),
+                  header('字幕与音轨'),
+                  item(Icons.subtitles_outlined, '字幕', () => _showTrackSheet(subtitle: true)),
+                  item(Icons.audiotrack_outlined, '音轨', () => _showTrackSheet(subtitle: false)),
+                  item(Icons.timer_outlined, '延迟调整', _showDelaySheet),
+                  item(
+                    Icons.speed,
+                    '播放倍速',
+                    _showSpeedSheet,
+                    trailing: '${_speed.toStringAsFixed(2)}x',
+                  ),
+                  header('画面'),
+                  item(Icons.aspect_ratio, '画面尺寸', _showScaleSheet),
+                  item(
+                    Icons.flip,
+                    '镜像反转',
+                    _toggleMirror,
+                    trailing: _mirrored ? '开' : '关',
+                  ),
+                  if (showRotate)
+                    item(Icons.screen_rotation, '旋转 180°', _rotateScreen),
+                  header('插帧'),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.slow_motion_video),
+                    title: const Text('插帧 2×'),
+                    subtitle: const Text('开启后 2 倍帧率（ZeroFG）；进入画中画会自动关闭'),
+                    value: _interpOn,
+                    onChanged: (v) async {
+                      setSheetState(() {});
+                      await _setInterpolation(v);
+                      if (ctx.mounted) setSheetState(() {});
+                    },
+                  ),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.crop_free),
+                    title: const Text('全尺寸插帧画布'),
+                    subtitle: const Text('默认关闭：半尺寸更稳；全尺寸更清晰但更耗性能'),
+                    value: _p.interpFullSize,
+                    onChanged: (v) async {
+                      setSheetState(() {});
+                      await _setInterpFullSize(v);
+                      if (ctx.mounted) setSheetState(() {});
+                    },
+                  ),
+                  header('统计'),
                 item(
                   Icons.query_stats,
                   '常规',
@@ -1413,10 +1568,45 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                 header('其他'),
                 item(Icons.picture_in_picture_alt, '画中画', _enterPip),
               ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
+    );
+  }
+
+  /// Displays the video-domain texture (fixed video resolution) inside the
+  /// current Flutter window, reproducing the old mpv surface sizing: fit =
+  /// contain, fill = cover/crop, stretch = fill, unscaled = 1:1 physical
+  /// pixels; forced aspect modes are already letterboxed inside the domain by
+  /// mpv.
+  Widget _buildVideoView(BuildContext context) {
+    final tw = _texW > 0 ? _texW.toDouble() : 16.0;
+    final th = _texH > 0 ? _texH.toDouble() : 9.0;
+    final tex = Texture(textureId: _textureId!, filterQuality: FilterQuality.low);
+    if (_p.scaleMode == 'unscaled') {
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      return ColoredBox(
+        color: Colors.black,
+        child: Center(
+          child: SizedBox(width: tw / dpr, height: th / dpr, child: tex),
+        ),
+      );
+    }
+    final fit = switch (_p.scaleMode) {
+      'fill' => BoxFit.cover,
+      'stretch' => BoxFit.fill,
+      _ => BoxFit.contain,
+    };
+    return ColoredBox(
+      color: Colors.black,
+      child: ClipRect(
+        child: FittedBox(
+          fit: fit,
+          child: SizedBox(width: tw, height: th, child: tex),
+        ),
+      ),
     );
   }
 
@@ -1436,7 +1626,6 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
         if (mounted) _start();
       });
     }
-    _onLayoutSize(screen, MediaQuery.devicePixelRatioOf(context));
     final max = _duration > 0 ? _duration : 1.0;
     final shownPos = _dragSeeking ? _dragValue : _position.clamp(0.0, max);
     // Thin read-only progress line in the system PiP window, styled like the
@@ -1448,25 +1637,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
         fit: StackFit.expand,
         children: [
           if (_textureId != null)
-            Positioned.fill(
-              child: ColoredBox(
-                color: Colors.black,
-                // Keep the video texture's aspect ratio even when the Flutter
-                // window has a different shape (e.g. a 16:9 PiP window showing
-                // a 20:9 fullscreen buffer during PiP entry/resize/exit).
-                child: FittedBox(
-                  fit: BoxFit.contain,
-                  child: SizedBox(
-                    width: _texW > 0 ? _texW.toDouble() : 16,
-                    height: _texH > 0 ? _texH.toDouble() : 9,
-                    child: Texture(
-                      textureId: _textureId!,
-                      filterQuality: FilterQuality.low,
-                    ),
-                  ),
-                ),
-              ),
-            )
+            Positioned.fill(child: _buildVideoView(context))
           else
             const Positioned.fill(child: ColoredBox(color: Colors.black)),
           if (_coverPath != null)

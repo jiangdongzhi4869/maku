@@ -22,7 +22,14 @@
 
 ### 播放
 - libmpv（mpv + FFmpeg）内核，由自定义 Kotlin 引擎（`MpvEngine`）封装
-- 视频渲染到 Flutter 纹理，旋转和画中画缩放时不重建 Surface
+- 原生 Vulkan 输出管线（`android/app/src/main/cpp`，libmakuplayer.so）：mpv 输出到 ImageReader Surface，
+  原生 Vulkan 渲染器再呈现到 Flutter `Texture`，旋转和画中画不重建渲染器
+- 插帧 2×（ZeroFG）：默认关闭；在播放页「更多」→「插帧」→「插帧 2×」开关。渲染域跟视频分辨率走
+  （长边钳 1280–1920、取偶数），默认半尺寸工作画布，可在「更多」或「设置 → 插帧」切到全尺寸。
+  进入画中画会强制关闭插帧，退出后保持关闭
+- 独立字幕层（libass，复用 libmpv 导出的符号）：MKV 内嵌 ASS/SSA 字幕和手动导入的外挂字幕
+  （ASS/SSA 直接使用，SRT 先转 ASS）由 Vulkan 单独绘制、不参与插帧；其余字幕（内嵌图形/内嵌 SRT、
+  网络流字幕）仍由 mpv 烧录进画面
 - 解码方式：MediaCodec 硬解、MediaCodec 拷贝、自动选择、FFmpeg 软解
 - 画面尺寸：适应屏幕、铺满屏幕（裁剪）、拉伸、禁止缩放（原始像素）、16:9 / 4:3 / 1:1
 - 旋转 180°（真实屏幕旋转）与左右镜像（GLSL hook 着色器）
@@ -44,7 +51,8 @@
 ### 字幕与音频
 - 自动加载同名字幕；通过系统文件选择器选择外挂字幕
 - 内置 MiSans 字幕字体，可导入第三方 TTF / OTF 字体
-- 字幕样式：字号、文字 / 边框颜色、边框粗细、阴影、粗体、覆盖 ASS 样式
+- 字幕样式：字号、文字 / 边框颜色、边框粗细、阴影、粗体、覆盖 ASS 样式（作用于 mpv 烧录字幕；
+  插帧时的独立字幕层第一版暂不套用这些样式，保持字幕自身样式）
 - 音轨 / 字幕轨选择，字幕与音轨延迟调节（±）
 
 ### 播放器其他功能
@@ -64,7 +72,7 @@
 - 网络源可添加 / 编辑 / 删除；源与账号信息只保存在本机
 
 ### 设置
-- 分组：视频库、播放历史记忆、截图、播放器、手势、字幕、关于
+- 分组：视频库、播放历史记忆、截图、播放器、手势、字幕、插帧（全尺寸插帧画布）、关于
 - 关于 → 隐私与权限页面，以及 MiSans 字体许可
 - 设置页顶部「未开启功能」提示横幅：有需要手动开启的权限未开启时显示「有 N 项功能未开启」
   （读取视频、画中画、所有文件访问、修改系统设置）；点带圈感叹号弹出对话框，列出每项权限、
@@ -92,13 +100,17 @@ Maku 没有广告、统计、行为分析或崩溃上报，也没有自己的服
   `settings_page.dart`、`screenshots_page.dart`、`network_page.dart`、`iptv_page.dart`、
   `net_browser_page.dart`、`mpv.dart`（MethodChannel 桥接）、`store.dart`、`thumbnail.dart`、`format.dart`
 - `android/app/src/main/kotlin/io/github/jiangdongzhi4869/maku/`：`MainActivity.kt`（MethodChannel）、
-  `MpvEngine.kt`、`MpvViewFactory.kt`、`VideoStore.kt`、`Thumbnails.kt`、`Screenshots.kt`、
-  `SmbSupport.kt`、`FontSupport.kt`
+  `MpvEngine.kt`、`PlayerSession.kt`（Vulkan/ImageReader 输出路径）、`VulkanBridge.kt`（JNI）、
+  `MpvViewFactory.kt`、`VideoStore.kt`、`Thumbnails.kt`、`Screenshots.kt`、`SmbSupport.kt`、
+  `FontSupport.kt`
+- `android/app/src/main/cpp/`：`player_renderer.cpp`（Vulkan 渲染器 + ZeroFG 插帧）、
+  `subtitle_layer.cpp/.h`（MKV ASS 抽取、外挂 ASS/SSA/SRT、libass）、`third_party/zerofg/`
+  （内置 ZeroFG）、`third_party/mpv/`（链接用 libmpv 与精简头文件）
 
 ## 编译
 环境要求：
 - Flutter 3.50.3（Dart 3.14.3）
-- Android SDK：platform 37（compileSdk 37、targetSdk 37、minSdk 35 / Android 15）、build-tools 37.0.0、NDK 27.0.12077973
+- Android SDK：platform 37（compileSdk 37、targetSdk 37、minSdk 35 / Android 15）、build-tools 37.0.0、NDK 30.0.16248370（clang 21，与 libmpv AAR 的 libc++ 匹配）、CMake 3.22.1
 - JDK 17
 
 ```sh
@@ -115,7 +127,8 @@ debug 构建使用 `io.github.jiangdongzhi4869.maku.debug` 作为 applicationId�
 
 ## 已知限制与后续计划
 - 主题美化（含播放列表降低透明度）计划中
-- 插帧功能正在单独做原型（AI 模型 + Vulkan 管线），尚未集成
+- 插帧（ZeroFG）下 MKV 内嵌 ASS/SSA 与手动导入的 ASS/SSA/SRT 字幕走独立字幕层；其余字幕（内嵌 SRT/PGS、
+  网络流字幕）仍由 mpv 烧录，开插帧时可能有轻微闪烁；字幕样式设置第一版暂不套用到独立字幕层；截图可能不含独立字幕层字幕
 - SMB 播放尚未在真实 SMB 服务器上验证
 
 ## 许可证
@@ -133,6 +146,14 @@ debug 构建使用 `io.github.jiangdongzhi4869.maku.debug` 作为 applicationId�
   统计菜单等交互参考了 Reex 的表现（从其发布版观察）；感谢作者。
 - **NextPlayer** — <https://github.com/anilbeesetti/nextplayer>（GPL-3.0）。部分功能思路参考了
   NextPlayer，例如缩略图生成策略、系统画中画权限检查。
+
+### 插帧 — ZeroFG
+ZeroFG — frame generation for mobile GPUs<br>
+<https://github.com/ZeroFGLabs/ZeroFG><br>
+Copyright 2026 hy300leosquizz and the ZeroFG contributors<br>
+Version: 1.3.0 (commit 1e4b887)<br>
+Used under: Apache-2.0<br>
+Local changes: none（未修改地内置在 `android/app/src/main/cpp/third_party/zerofg`，随附 `LICENSE`、`LICENSE-GPL-2.0` 与 `ATTRIBUTION.md`）。
 
 ### 播放内核 — libmpv AAR
 来源：[midasvo/libmpv-android](https://github.com/midasvo/libmpv-android)（fork 自

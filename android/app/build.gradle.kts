@@ -8,7 +8,10 @@ android {
     namespace = "io.github.jiangdongzhi4869.maku"
     // libmpv AAR (io.github.midasvo:libmpv) declares minCompileSdk = 37
     compileSdk = 37
-    ndkVersion = "27.0.12077973"
+    // Native renderer (ZeroFG frame interpolation + libass subtitle layer) must
+    // use the toolchain the libmpv AAR was built with (clang 21 / NDK r30): the
+    // AAR's libc++_shared.so references __from_chars_floating_point, absent in NDK r27.
+    ndkVersion = "30.0.16248370"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -34,6 +37,19 @@ android {
             // Target device only (Redmi K80 is arm64-v8a); the libmpv AAR also ships armeabi-v7a / x86 / x86_64
             abiFilters.clear()
             abiFilters.add("arm64-v8a")
+        }
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DANDROID_STL=c++_shared")
+                cppFlags += listOf("-std=c++20")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
         }
     }
 
