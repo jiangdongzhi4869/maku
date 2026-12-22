@@ -125,6 +125,10 @@ class PlayerSettings {
   /// 「快速定位」 (like Reex): seek to keyframes for speed (lower precision).
   bool fastSeek = false;
 
+  /// 「插帧 2×」 master switch, shared between Settings → 插帧 and the player's
+  /// 更多 sheet. Off by default; entering picture-in-picture forces it off.
+  bool interpEnabled = false;
+
   /// 「全尺寸插帧画布」: false = half-size work canvas (default, faster and
   /// more stable); true = full-size (sharper, heavier). Shared between the
   /// Settings → 插帧 page and the player's 更多 sheet.
@@ -146,6 +150,7 @@ class PlayerSettings {
         'hwdec': hwdec,
         'scaleMode': scaleMode,
         'fastSeek': fastSeek,
+        'interpEnabled': interpEnabled,
         'interpFullSize': interpFullSize,
       };
 
@@ -164,6 +169,7 @@ class PlayerSettings {
     hwdec = j['hwdec'] as String? ?? hwdec;
     scaleMode = j['scaleMode'] as String? ?? scaleMode;
     fastSeek = j['fastSeek'] as bool? ?? fastSeek;
+    interpEnabled = j['interpEnabled'] as bool? ?? interpEnabled;
     interpFullSize = j['interpFullSize'] as bool? ?? interpFullSize;
   }
 }

@@ -317,6 +317,49 @@ class PlayerSession(private val context: Context, private val engine: MpvEngine)
         return b.setInterpolationSize(fullSize)
     }
 
+    /** Live renderer stats for the FPS / latency badge (measured, not estimated). */
+    @Synchronized
+    fun getStats(): Map<String, Any> {
+        val b = bridge
+        if (b == null) {
+            return mapOf(
+                "active" to false,
+                "interpolating" to false,
+                "interpolationAvailable" to false,
+                "fullSize" to fullSize,
+                "sourceFps" to 0.0,
+                "outputFps" to 0.0,
+                "latencyMs" to 0.0,
+                "direct" to directMode,
+            )
+        }
+        val out = FloatArray(4)
+        val ok = b.readStats(out)
+        if (!ok) {
+            return mapOf(
+                "active" to false,
+                "interpolating" to false,
+                "interpolationAvailable" to false,
+                "fullSize" to fullSize,
+                "sourceFps" to 0.0,
+                "outputFps" to 0.0,
+                "latencyMs" to 0.0,
+                "direct" to false,
+            )
+        }
+        val flags = out[2].toInt()
+        return mapOf(
+            "active" to ((flags and 1) != 0),
+            "interpolating" to ((flags and 2) != 0),
+            "interpolationAvailable" to ((flags and 4) != 0),
+            "fullSize" to ((flags and 8) != 0),
+            "sourceFps" to out[0].toDouble(),
+            "outputFps" to out[1].toDouble(),
+            "latencyMs" to out[3].toDouble(),
+            "direct" to false,
+        )
+    }
+
     companion object {
         private const val TAG = "MakuSession"
     }

@@ -173,6 +173,56 @@ class ScreenshotItem {
       };
 }
 
+/// Live frame statistics reported by the native Vulkan renderer (measured,
+/// never estimated): the FPS / latency badge on the player page.
+class PlayerStats {
+  const PlayerStats({
+    this.active = false,
+    this.interpolating = false,
+    this.interpolationAvailable = false,
+    this.fullSize = false,
+    this.sourceFps = 0,
+    this.outputFps = 0,
+    this.latencyMs = 0,
+    this.direct = false,
+  });
+
+  /// True when the Vulkan renderer is attached and measuring frames.
+  final bool active;
+
+  /// Frame interpolation is currently switched on.
+  final bool interpolating;
+
+  /// ZeroFG was initialised successfully on this device.
+  final bool interpolationAvailable;
+
+  /// True when ZeroFG runs at full output size; false = half-size (default).
+  final bool fullSize;
+
+  /// Real frames delivered by mpv per second.
+  final double sourceFps;
+
+  /// Frames actually presented to the screen per second.
+  final double outputFps;
+
+  /// Live real-frame latency (arrival -> present return), EMA in ms.
+  final double latencyMs;
+
+  /// Native Vulkan path unavailable; mpv draws directly into the texture.
+  final bool direct;
+
+  factory PlayerStats.fromMap(Map<Object?, Object?> m) => PlayerStats(
+        active: m['active'] == true,
+        interpolating: m['interpolating'] == true,
+        interpolationAvailable: m['interpolationAvailable'] == true,
+        fullSize: m['fullSize'] == true,
+        sourceFps: (m['sourceFps'] as num?)?.toDouble() ?? 0,
+        outputFps: (m['outputFps'] as num?)?.toDouble() ?? 0,
+        latencyMs: (m['latencyMs'] as num?)?.toDouble() ?? 0,
+        direct: m['direct'] == true,
+      );
+}
+
 /// Bridge to the Android libmpv engine (`maku/mpv` method channel).
 class MakuMpv {
   MakuMpv._();
@@ -310,6 +360,12 @@ class MakuMpv {
   Future<bool> setInterpolationFullSize(bool fullSize) async =>
       (await channel.invokeMethod<bool>('setInterpolationFullSize', {'fullSize': fullSize})) ??
       false;
+
+  /// Live renderer statistics (FPS / latency badge).
+  Future<PlayerStats> getStats() async {
+    final raw = await channel.invokeMethod<Map<Object?, Object?>>('getStats');
+    return raw == null ? const PlayerStats() : PlayerStats.fromMap(raw);
+  }
 
   /// Selects the independent subtitle layer source. Null values clear it (mpv
   /// then renders / burns subtitles as usual). [videoPath] is a local video

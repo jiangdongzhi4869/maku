@@ -72,6 +72,13 @@ class VulkanBridge private constructor() {
         if (h != 0L) nativeSetMediaTime(h, seconds)
     }
 
+    /** Returns [sourceFps, outputFps, flags, latencyMs]; see nativeGetStats. */
+    fun readStats(out: FloatArray): Boolean {
+        val h = handle
+        if (h == 0L) return false
+        return nativeGetStats(h, out)
+    }
+
     fun destroy() {
         val h = handle
         handle = 0L
@@ -95,6 +102,7 @@ class VulkanBridge private constructor() {
         fontsDir: String,
     ): Boolean
     private external fun nativeSetMediaTime(handle: Long, seconds: Double)
+    private external fun nativeGetStats(handle: Long, out: FloatArray): Boolean
     private external fun nativeDestroy(handle: Long)
 
     companion object {

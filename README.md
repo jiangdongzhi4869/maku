@@ -27,10 +27,12 @@ inspired by [Reex](https://gitee.com/lntls/reex) 1.8.9. Requires **Android 15 (A
 - Native Vulkan output pipeline (`android/app/src/main/cpp`, libmakuplayer.so): mpv renders into
   an ImageReader surface, a native Vulkan renderer presents to a Flutter `Texture`, so rotation and
   PiP never recreate the renderer
-- Frame interpolation 2× (ZeroFG): off by default; toggle in player 更多 → 插帧 → 「插帧 2×」.
-  The render domain follows the video resolution (long side clamped to 1280–1920, even); the
-  default half-size work canvas can be switched to full-size in 更多 or Settings → 插帧. Entering
-  picture-in-picture turns interpolation off (and it stays off after leaving PiP)
+- Frame interpolation 2× (ZeroFG): off by default; the 「插帧 2×」 switch in player 更多 → 插帧
+  and Settings → 插帧 (「启用插帧 2×」) are synchronized and saved automatically. The render domain
+  follows the video resolution (long side clamped to 1280–1920, even); the default half-size work
+  canvas can be switched to full-size in 更多 or Settings → 插帧. A top-right badge shows measured
+  live FPS / source FPS / latency. Entering picture-in-picture turns interpolation off and the
+  switch stays off after leaving PiP
 - Independent subtitle layer (libass, same libmpv symbols): embedded MKV ASS/SSA tracks and
   external subtitle files (ASS/SSA, SRT converted to ASS) are drawn in Vulkan separately from the
   interpolated frames; other subtitles (embedded bitmap/SRT, network streams) stay burned in by mpv
@@ -82,7 +84,7 @@ Each gesture can be disabled in Settings → Gestures.
 
 ### Settings
 - Groups: Library, Playback history, Screenshots, Player, Gestures, Subtitles, Frame interpolation
-  (插帧: full-size interpolation canvas), About
+  (插帧: enable 2× interpolation, full-size interpolation canvas), About
 - About → Privacy & permissions page, plus the MiSans license
 - Permission reminder banner at the top of Settings ("N features off") when a manual permission is
   missing (media reading, picture-in-picture, all-files access, modify system settings). Tapping the

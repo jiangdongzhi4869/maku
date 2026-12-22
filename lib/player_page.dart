@@ -85,9 +85,12 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   // Video transform: horizontal mirror and portrait flag (hides the rotate
   // button for portrait videos).
   bool _mirrored = false;
-  // Frame interpolation state: session toggle (default off every page open)
-  // and independent subtitle layer sync bookkeeping.
+  // Frame interpolation state: persisted master switch (shared with
+  // Settings → 插帧), live renderer stats for the FPS/latency badge, and
+  // independent subtitle layer sync bookkeeping.
   bool _interpOn = false;
+  PlayerStats _stats = const PlayerStats();
+  Timer? _statsTimer;
   Timer? _subSyncTimer;
   String? _lastSubSourceKey;
   // Flutter texture showing the video domain output (native Vulkan renderer /
@@ -118,6 +121,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
+    _interpOn = _p.interpEnabled;
     _shotAnim = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 160),
@@ -251,9 +255,18 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   Future<void> _start() async {
     try {
       await _ensureTexture();
-      // Frame interpolation is off every time the player opens (the switch is
-      // in 更多); the full-size canvas choice is a persisted setting.
+      // Interpolation and the full-size canvas are persisted settings shared
+      // with Settings → 插帧 (and the 更多 sheet).
       await MakuMpv.instance.setInterpolationFullSize(_p.interpFullSize);
+      final interpOk = await MakuMpv.instance.setInterpolation(_interpOn);
+      if (_interpOn && !interpOk) {
+        _interpOn = false;
+        if (_p.interpEnabled) {
+          _p.interpEnabled = false;
+          unawaited(MakuStore.instance.saveSettings());
+        }
+        if (mounted) _showOsd('插帧不可用（设备不支持）');
+      }
       await MakuMpv.instance.setSubtitleDelay(0);
       await MakuMpv.instance.setSubtitleSource();
       await MakuMpv.instance.init();
@@ -270,9 +283,29 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
       await MakuMpv.instance.setProperty('options/glsl-shaders', '');
       await MakuMpv.instance.load(_currentPath,
           userAgent: _current.userAgent, referrer: _current.referrer);
+      _statsTimer?.cancel();
+      _statsTimer = Timer.periodic(const Duration(milliseconds: 500), (_) => _pollStats());
+      unawaited(_pollStats());
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     }
+  }
+
+  Future<void> _pollStats() async {
+    if (!mounted) return;
+    try {
+      final s = await MakuMpv.instance.getStats();
+      if (!mounted) return;
+      // Self-heal after a renderer rebuild: re-apply the page's choices.
+      if (s.active && s.interpolationAvailable && _interpOn != s.interpolating) {
+        await MakuMpv.instance.setInterpolation(_interpOn);
+      }
+      if (s.active && _p.interpFullSize != s.fullSize) {
+        await MakuMpv.instance.setInterpolationFullSize(_p.interpFullSize);
+      }
+      if (!mounted) return;
+      setState(() => _stats = s);
+    } catch (_) {}
   }
 
   /// Pushes the subtitle style settings to mpv's sub-* options.
@@ -381,8 +414,16 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
       final ok = await MakuMpv.instance.setInterpolation(on);
       if (!ok && on) {
         if (mounted) setState(() => _interpOn = false);
+        if (_p.interpEnabled) {
+          _p.interpEnabled = false;
+          await MakuStore.instance.saveSettings();
+        }
         _showOsd('插帧不可用（设备不支持）');
         return;
+      }
+      if (_p.interpEnabled != on) {
+        _p.interpEnabled = on;
+        await MakuStore.instance.saveSettings();
       }
       _showOsd(on ? '插帧 2×：开' : '插帧 2×：关');
     } catch (_) {
@@ -486,8 +527,9 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
           _inPip = inPip;
           if (inPip) {
             // Frame interpolation is forced off in picture-in-picture and
-            // stays off after leaving PiP.
+            // stays off after leaving PiP (the persisted switch turns off too).
             _interpOn = false;
+            if (interpWasOn) _p.interpEnabled = false;
             _controlsVisible = false;
             _osd = null;
             _shotPreview = null;
@@ -497,6 +539,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
           }
         });
         if (inPip && interpWasOn) {
+          unawaited(MakuStore.instance.saveSettings());
           unawaited(MakuMpv.instance.setInterpolation(false).catchError((_) => false));
         }
         if (!inPip) _scheduleHide();
@@ -513,6 +556,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     _startFallbackTimer?.cancel();
     _skipFailedTimer?.cancel();
     _subSyncTimer?.cancel();
+    _statsTimer?.cancel();
     _saveState();
     _hideTimer?.cancel();
     _osdTimer?.cancel();
@@ -1527,7 +1571,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                   SwitchListTile(
                     secondary: const Icon(Icons.slow_motion_video),
                     title: const Text('插帧 2×'),
-                    subtitle: const Text('开启后 2 倍帧率（ZeroFG）；进入画中画会自动关闭'),
+                    subtitle: const Text('开启后 2 倍帧率（ZeroFG）；与设置同步，进入画中画自动关闭'),
                     value: _interpOn,
                     onChanged: (v) async {
                       setSheetState(() {});
@@ -1572,6 +1616,78 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
             ),
           );
         },
+      ),
+    );
+  }
+
+  /// FPS + latency badge like the demo: measured output / source frame rate
+  /// and live real-frame latency. Sits just below the top-bar row so the
+  /// top-bar buttons stay usable; hidden in PiP.
+  Widget _buildFpsBadge() {
+    final s = _stats;
+    final Widget child;
+    if (!s.active) {
+      child = Text(
+        s.direct ? '实时帧率：直通模式不可用' : '实时帧率 --',
+        style: const TextStyle(fontSize: 11, color: Colors.white70),
+      );
+    } else {
+      final out = s.outputFps.toStringAsFixed(1);
+      final src = s.sourceFps.toStringAsFixed(1);
+      final lat = s.latencyMs > 0 ? '延时 ${s.latencyMs.round()} ms' : '延时 --';
+      child = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.speed, size: 14, color: Colors.lightGreenAccent),
+          const SizedBox(width: 4),
+          Text(
+            '实时 $out FPS',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            '源 $src',
+            style: const TextStyle(
+              fontSize: 11,
+              color: Colors.white70,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            lat,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: s.latencyMs > 0 ? Colors.lightGreenAccent : Colors.white54,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      );
+    }
+    return Positioned(
+      top: 0,
+      right: 0,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 56, right: 12),
+          child: IgnorePointer(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: child,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1685,6 +1801,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
               child: const SizedBox.expand(),
             ),
           ),
+          if (_error == null && !_inPip) _buildFpsBadge(),
           if (!_fileLoaded && _error == null)
             const Center(child: CircularProgressIndicator()),
           if (_error != null)

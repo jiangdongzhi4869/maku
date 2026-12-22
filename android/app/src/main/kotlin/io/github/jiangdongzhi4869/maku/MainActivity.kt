@@ -201,6 +201,7 @@ class MainActivity : FlutterActivity() {
                         null
                     }
                 }
+                "getStats" -> runOnWorker(result, "stats_failed") { session.getStats() }
                 "smbList" -> {
                     val url = call.argument<String>("url") ?: ""
                     val username = call.argument<String>("username") ?: ""
