@@ -228,29 +228,24 @@ class SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver 
     }
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('设置'),
-            const SizedBox(width: 4),
-            ValueListenableBuilder<String>(
-              valueListenable: MakuStore.instance.themeMode,
-              builder: (context, mode, _) {
-                final (icon, label) = switch (mode) {
-                  'light' => (Icons.light_mode_outlined, '浅色'),
-                  'dark' => (Icons.dark_mode_outlined, '深色'),
-                  _ => (Icons.brightness_auto_outlined, '跟随系统'),
-                };
-                return IconButton(
-                  tooltip: '主题：$label（点按切换）',
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(icon),
-                  onPressed: _cycleTheme,
-                );
-              },
-            ),
-          ],
-        ),
+        title: const Text('设置'),
+        actions: [
+          ValueListenableBuilder<String>(
+            valueListenable: MakuStore.instance.themeMode,
+            builder: (context, mode, _) {
+              final (icon, label) = switch (mode) {
+                'light' => (Icons.light_mode_outlined, '浅色'),
+                'dark' => (Icons.dark_mode_outlined, '深色'),
+                _ => (Icons.brightness_auto_outlined, '跟随系统'),
+              };
+              return IconButton(
+                tooltip: '主题：$label（点按切换）',
+                icon: Icon(icon),
+                onPressed: _cycleTheme,
+              );
+            },
+          ),
+        ],
       ),
       body: ListView(children: children),
     );
