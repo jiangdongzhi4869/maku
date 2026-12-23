@@ -1,6 +1,12 @@
 package io.github.jiangdongzhi4869.maku
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -30,6 +36,40 @@ class MpvEngine(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var redrawRunnable: Runnable? = null
 
+    // Audio focus + becoming-noisy handling: pause when another app takes
+    // audio focus or headphones are unplugged, and resume only after a
+    // transient loss that we caused the pause for.
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    @Volatile
+    private var hasAudioFocus = false
+    @Volatile
+    private var resumeOnFocusGain = false
+    private val audioFocusRequest: AudioFocusRequest by lazy {
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+            )
+            .setOnAudioFocusChangeListener { change ->
+                mainHandler.post { handleAudioFocusChange(change) }
+            }
+            .build()
+    }
+    private var noisyReceiverRegistered = false
+    private val credentialsInUrl =
+        Regex("([A-Za-z][A-Za-z0-9+.-]*://)[^/@\\s]+@")
+    private val becomingNoisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && !paused) {
+                paused = true
+                resumeOnFocusGain = false
+                mpv?.setPropertyBoolean("pause", true)
+            }
+        }
+    }
+
     /** Last pause state reported by mpv / set from the app. */
     @Volatile
     private var paused = false
@@ -45,83 +85,97 @@ class MpvEngine(private val context: Context) {
     fun ensureInit() {
         if (mpv != null) return
         val lib = MPVLib.create(context) ?: throw IllegalStateException("MPVLib.create() returned null")
-        lib.setOptionString("vo", "gpu")
-        lib.setOptionString("gpu-context", "android")
-        lib.setOptionString("hwdec", "mediacodec")
-        lib.setOptionString("keep-open", "yes")
-        lib.setOptionString("force-window", "yes")
-        lib.setOptionString("osc", "no")
-        lib.setOptionString("terminal", "no")
-        lib.setOptionString("ytdl", "no")
-        // libcurl in this build uses mbedTLS, which does not pick up Android's
-        // system trust store, so HTTPS downloads fail certificate verification.
-        // Hand mpv a PEM bundle built from the system CA certificates instead.
-        runCatching {
-            val ca = prepareCaBundle()
-            if (ca != null) {
-                lib.setOptionString("tls-ca-file", ca.absolutePath)
-            } else {
-                lib.setOptionString("tls-verify", "no")
+        try {
+            lib.setOptionString("vo", "gpu")
+            lib.setOptionString("gpu-context", "android")
+            lib.setOptionString("hwdec", "mediacodec")
+            lib.setOptionString("keep-open", "yes")
+            lib.setOptionString("force-window", "yes")
+            lib.setOptionString("osc", "no")
+            lib.setOptionString("terminal", "no")
+            lib.setOptionString("ytdl", "no")
+            // libcurl in this build uses mbedTLS, which does not pick up Android's
+            // system trust store, so HTTPS downloads fail certificate verification.
+            // Hand mpv a PEM bundle built from the system CA certificates instead.
+            try {
+                val ca = prepareCaBundle()
+                if (ca != null) {
+                    lib.setOptionString("tls-ca-file", ca.absolutePath)
+                } else {
+                    // Fail closed: never disable certificate verification silently.
+                    Log.w("maku-mpv", "CA bundle unavailable; keeping TLS verification enabled")
+                }
+            } catch (e: Exception) {
+                Log.w("maku-mpv", "CA bundle setup failed; keeping TLS verification enabled: $e")
             }
+            // Bundled MiSans fonts (MiSans Font Intellectual Property License Agreement, Xiaomi).
+            runCatching {
+                lib.setOptionString("sub-fonts-dir", prepareSubtitleFonts().absolutePath)
+            }
+            lib.init()
+            // Forward mpv warnings/errors to logcat (tag "maku-mpv") for diagnostics.
+            lib.requestLogMessages("warn")
+            lib.addLogObserver(object : MPVLib.LogObserver {
+                override fun logMessage(prefix: String, level: Int, text: String) {
+                    Log.i("maku-mpv", "$prefix: ${redactCredentials(text)}")
+                }
+            })
+            lib.addObserver(object : MPVLib.EventObserver {
+                override fun event(eventId: Int) {
+                    if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) onFileLoaded?.invoke()
+                }
+
+                override fun eventEndFile(reason: Int, error: Int) {
+                    onEndFile?.invoke(reason, error)
+                }
+
+                override fun eventProperty(property: String, value: Double) {
+                    onProperty?.invoke(property, value)
+                }
+
+                override fun eventProperty(property: String, value: Boolean) {
+                    if (property == "pause") paused = value
+                    onProperty?.invoke(property, value)
+                }
+
+                override fun eventProperty(property: String, value: String) {
+                    onProperty?.invoke(property, value)
+                }
+
+                override fun eventProperty(property: String, value: Long) {
+                    onProperty?.invoke(property, value)
+                }
+
+                override fun eventProperty(property: String) {
+                    onProperty?.invoke(property, null)
+                }
+            })
+            lib.observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
+            lib.observeProperty("duration", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
+            lib.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
+            lib.observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
+            lib.observeProperty("speed", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
+            lib.observeProperty("volume", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
+            lib.observeProperty("media-title", MPVLib.MpvFormat.MPV_FORMAT_STRING)
+            lib.observeProperty("track-list", MPVLib.MpvFormat.MPV_FORMAT_NONE)
+
+            registerBecomingNoisy()
+            mpv = lib
+            surface?.let {
+                lib.attachSurface(it)
+                applySurfaceSize(lib)
+            }
+            if (surface != null) pendingPath?.let { startLoad(it) }
+        } catch (t: Throwable) {
+            if (mpv === lib) mpv = null
+            runCatching { lib.destroy() }
+            throw t
         }
-        // Bundled MiSans fonts (MiSans Font Intellectual Property License Agreement, Xiaomi).
-        runCatching {
-            lib.setOptionString("sub-fonts-dir", prepareSubtitleFonts().absolutePath)
-        }
-        lib.init()
-        // Forward mpv warnings/errors to logcat (tag "maku-mpv") for diagnostics.
-        lib.requestLogMessages("warn")
-        lib.addLogObserver(object : MPVLib.LogObserver {
-            override fun logMessage(prefix: String, level: Int, text: String) {
-                Log.i("maku-mpv", "$prefix: $text")
-            }
-        })
-        lib.addObserver(object : MPVLib.EventObserver {
-            override fun event(eventId: Int) {
-                if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) onFileLoaded?.invoke()
-            }
-
-            override fun eventEndFile(reason: Int, error: Int) {
-                onEndFile?.invoke(reason, error)
-            }
-
-            override fun eventProperty(property: String, value: Double) {
-                onProperty?.invoke(property, value)
-            }
-
-            override fun eventProperty(property: String, value: Boolean) {
-                if (property == "pause") paused = value
-                onProperty?.invoke(property, value)
-            }
-
-            override fun eventProperty(property: String, value: String) {
-                onProperty?.invoke(property, value)
-            }
-
-            override fun eventProperty(property: String, value: Long) {
-                onProperty?.invoke(property, value)
-            }
-
-            override fun eventProperty(property: String) {
-                onProperty?.invoke(property, null)
-            }
-        })
-        lib.observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
-        lib.observeProperty("duration", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
-        lib.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
-        lib.observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
-        lib.observeProperty("speed", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
-        lib.observeProperty("volume", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
-        lib.observeProperty("media-title", MPVLib.MpvFormat.MPV_FORMAT_STRING)
-        lib.observeProperty("track-list", MPVLib.MpvFormat.MPV_FORMAT_NONE)
-
-        mpv = lib
-        surface?.let {
-            lib.attachSurface(it)
-            applySurfaceSize(lib)
-        }
-        if (surface != null) pendingPath?.let { startLoad(it) }
     }
+
+    /** Hides credentials embedded in URLs (ftp://user:pass@host) from mpv logs. */
+    private fun redactCredentials(text: String): String =
+        credentialsInUrl.replace(text) { m -> m.groupValues[1] + "***@" }
 
     /**
      * Builds a single PEM CA bundle from Android's system trust store
@@ -131,16 +185,17 @@ class MpvEngine(private val context: Context) {
      */
     private fun prepareCaBundle(): File? {
         val out = File(context.filesDir, "cacerts.pem")
-        if (out.exists() && out.length() > 1024) return out
         val dirs = listOf(
             File("/apex/com.android.conscrypt/cacerts"),
             File("/system/etc/security/cacerts"),
         )
-        val sb = StringBuilder()
-        var count = 0
         for (dir in dirs) {
             val files = dir.listFiles() ?: continue
             if (files.isEmpty()) continue
+            val newest = files.maxOfOrNull { it.lastModified() } ?: 0L
+            if (out.exists() && out.length() > 1024 && out.lastModified() >= newest) return out
+            val sb = StringBuilder()
+            var count = 0
             for (f in files) {
                 try {
                     val text = f.readText()
@@ -151,11 +206,12 @@ class MpvEngine(private val context: Context) {
                 } catch (_: Exception) {
                 }
             }
-            if (count > 0) break
+            if (count == 0) continue
+            out.writeText(sb.toString())
+            out.setLastModified(System.currentTimeMillis())
+            return out
         }
-        if (count == 0) return null
-        out.writeText(sb.toString())
-        return out
+        return null
     }
 
     /**
@@ -244,6 +300,7 @@ class MpvEngine(private val context: Context) {
         // current file from the start.
         pendingPath = null
         applyHttpOptions(lib, pendingUserAgent, pendingReferrer)
+        ensureAudioFocus()
         lib.command(arrayOf("loadfile", path))
         paused = false
         lib.setPropertyBoolean("pause", false)
@@ -251,6 +308,11 @@ class MpvEngine(private val context: Context) {
 
     fun setPause(pause: Boolean) {
         paused = pause
+        if (pause) {
+            releaseAudioFocus()
+        } else {
+            ensureAudioFocus()
+        }
         mpv?.setPropertyBoolean("pause", pause)
     }
 
@@ -410,7 +472,79 @@ class MpvEngine(private val context: Context) {
         return mapOf("width" to w, "height" to h, "rotate" to rotate)
     }
 
+    private fun registerBecomingNoisy() {
+        if (noisyReceiverRegistered) return
+        try {
+            context.registerReceiver(
+                becomingNoisyReceiver,
+                IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                Context.RECEIVER_NOT_EXPORTED,
+            )
+            noisyReceiverRegistered = true
+        } catch (e: Exception) {
+            Log.w("maku-mpv", "register becoming-noisy failed: $e")
+        }
+    }
+
+    @Synchronized
+    private fun ensureAudioFocus() {
+        if (hasAudioFocus) return
+        val am = audioManager ?: return
+        try {
+            hasAudioFocus = am.requestAudioFocus(audioFocusRequest) ==
+                AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } catch (e: Exception) {
+            Log.w("maku-mpv", "requestAudioFocus failed: $e")
+        }
+    }
+
+    @Synchronized
+    private fun releaseAudioFocus() {
+        hasAudioFocus = false
+        resumeOnFocusGain = false
+        try {
+            audioManager?.abandonAudioFocusRequest(audioFocusRequest)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Called on the main thread; pauses on focus loss, resumes after transient loss. */
+    private fun handleAudioFocusChange(change: Int) {
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                if (!paused) {
+                    paused = true
+                    mpv?.setPropertyBoolean("pause", true)
+                }
+                releaseAudioFocus()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                if (!paused) {
+                    paused = true
+                    resumeOnFocusGain = true
+                    mpv?.setPropertyBoolean("pause", true)
+                }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                hasAudioFocus = true
+                if (resumeOnFocusGain) {
+                    resumeOnFocusGain = false
+                    if (paused) {
+                        paused = false
+                        mpv?.setPropertyBoolean("pause", false)
+                    }
+                }
+            }
+        }
+    }
+
     fun release() {
+        releaseAudioFocus()
+        if (noisyReceiverRegistered) {
+            runCatching { context.unregisterReceiver(becomingNoisyReceiver) }
+            noisyReceiverRegistered = false
+        }
         val lib = mpv ?: return
         mpv = null
         try {

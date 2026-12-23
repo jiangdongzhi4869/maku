@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -34,11 +35,35 @@ int _compareEntries(NetEntry a, NetEntry b) {
 }
 
 String _unescapeXml(String s) => s
+    .replaceAllMapped(RegExp(r'&#x([0-9a-fA-F]+);'), (m) {
+      final v = int.tryParse(m.group(1)!, radix: 16);
+      return v == null ? m.group(0)! : String.fromCharCode(v);
+    })
+    .replaceAllMapped(RegExp(r'&#(\d+);'), (m) {
+      final v = int.tryParse(m.group(1)!);
+      return v == null ? m.group(0)! : String.fromCharCode(v);
+    })
     .replaceAll('&lt;', '<')
     .replaceAll('&gt;', '>')
     .replaceAll('&quot;', '"')
     .replaceAll('&apos;', "'")
     .replaceAll('&amp;', '&');
+
+/// Reads a response body with a hard byte cap and an overall time limit.
+Future<String> _readLimitedBody(
+  Stream<List<int>> stream, {
+  int maxBytes = 16 * 1024 * 1024,
+  Duration timeout = const Duration(seconds: 20),
+}) async {
+  final builder = BytesBuilder(copy: false);
+  final sw = Stopwatch()..start();
+  await for (final chunk in stream.timeout(timeout)) {
+    builder.add(chunk);
+    if (builder.length > maxBytes) throw '响应过大（超过 ${maxBytes ~/ (1024 * 1024)} MB）';
+    if (sw.elapsed > timeout) throw '响应超时';
+  }
+  return utf8.decode(builder.takeBytes(), allowMalformed: true);
+}
 
 /// Minimal WebDAV client: PROPFIND directory listings over HTTP(S).
 class WebDavClient {
@@ -83,7 +108,7 @@ class WebDavClient {
           '<d:resourcetype/><d:getcontentlength/>'
           '</d:prop></d:propfind>');
       final resp = await req.close().timeout(const Duration(seconds: 20));
-      final body = await utf8.decodeStream(resp).timeout(const Duration(seconds: 20));
+      final body = await _readLimitedBody(resp).timeout(const Duration(seconds: 25));
       if (resp.statusCode != 207 && resp.statusCode != 200) {
         throw 'HTTP ${resp.statusCode}';
       }
@@ -187,15 +212,17 @@ class FtpClient {
   final String password;
 
   Socket? _ctrl;
-  String _buf = '';
+  final List<int> _byteBuf = [];
   final List<String> _lines = [];
   final List<Completer<void>> _waiters = [];
   String _reply = '';
+  bool _closed = false;
+  String? _closeError;
 
   Future<void> connect() async {
     final s = await Socket.connect(host, port, timeout: const Duration(seconds: 15));
     _ctrl = s;
-    s.listen(_onData, onError: (_) {}, onDone: _wake);
+    s.listen(_onData, onError: _onError, onDone: _onDone);
     final code = await _readReply();
     if (code != 220) throw 'FTP 连接失败 ($code)';
     final user = username.isEmpty ? 'anonymous' : username;
@@ -220,6 +247,8 @@ class FtpClient {
     } catch (_) {}
     _ctrl?.destroy();
     _ctrl = null;
+    _closed = true;
+    _wake();
   }
 
   void _wake() {
@@ -228,21 +257,53 @@ class FtpClient {
     }
   }
 
+  void _onDone() {
+    _closed = true;
+    _wake();
+  }
+
+  void _onError(Object e) {
+    _closed = true;
+    _closeError = '$e';
+    _wake();
+  }
+
   void _onData(List<int> data) {
-    _buf += utf8.decode(data, allowMalformed: true);
-    int idx;
-    while ((idx = _buf.indexOf('\n')) >= 0) {
-      _lines.add(_buf.substring(0, idx).replaceAll('\r', ''));
-      _buf = _buf.substring(idx + 1);
+    // Keep raw bytes: a multi-byte UTF-8 character may span TCP chunks, so
+    // decode only complete lines (delimited by 0x0A).
+    _byteBuf.addAll(data);
+    if (_byteBuf.length > 1024 * 1024) {
+      _byteBuf.clear();
+      _closed = true;
+      _closeError = 'FTP 响应过长';
+      _wake();
+      return;
     }
+    var start = 0;
+    for (var i = 0; i < _byteBuf.length; i++) {
+      if (_byteBuf[i] != 0x0A) continue;
+      var end = i;
+      if (end > start && _byteBuf[end - 1] == 0x0D) end--;
+      _lines.add(utf8.decode(_byteBuf.sublist(start, end), allowMalformed: true));
+      start = i + 1;
+    }
+    if (start > 0) _byteBuf.removeRange(0, start);
     _wake();
   }
 
   Future<String> _readLine() async {
     while (_lines.isEmpty) {
+      if (_closed) {
+        throw 'FTP 连接已断开${_closeError == null ? '' : '：$_closeError'}';
+      }
       final c = Completer<void>();
       _waiters.add(c);
-      await c.future.timeout(const Duration(seconds: 20));
+      try {
+        await c.future.timeout(const Duration(seconds: 20));
+      } on TimeoutException {
+        _waiters.remove(c);
+        rethrow;
+      }
     }
     return _lines.removeAt(0);
   }
@@ -310,6 +371,10 @@ class FtpClient {
     }
     final bytes = <int>[];
     await for (final chunk in data.timeout(const Duration(seconds: 30))) {
+      if (bytes.length + chunk.length > 16 * 1024 * 1024) {
+        data.destroy();
+        throw 'FTP 列表过大';
+      }
       bytes.addAll(chunk);
     }
     final finalCode = await _readReply();
@@ -408,6 +473,7 @@ class _NetBrowserPageState extends State<NetBrowserPage> {
   String _relDir = '';
   List<NetEntry>? _entries;
   String? _error;
+  int _loadSeq = 0;
 
   NetworkSource get _src => widget.source;
 
@@ -415,6 +481,15 @@ class _NetBrowserPageState extends State<NetBrowserPage> {
   void initState() {
     super.initState();
     _load('');
+  }
+
+  @override
+  void dispose() {
+    _loadSeq++;
+    if (_src.type == 'smb') {
+      unawaited(MakuMpv.instance.smbClear().catchError((_) {}));
+    }
+    super.dispose();
   }
 
   Future<List<NetEntry>> _list(String relDir) async {
@@ -466,6 +541,7 @@ class _NetBrowserPageState extends State<NetBrowserPage> {
   }
 
   Future<void> _load(String relDir) async {
+    final seq = ++_loadSeq;
     setState(() {
       _relDir = relDir;
       _entries = null;
@@ -476,11 +552,17 @@ class _NetBrowserPageState extends State<NetBrowserPage> {
           !await MakuMpv.instance.ensureLocalNetworkAccess()) {
         throw '需要「本地网络」权限才能访问局域网设备，请在系统设置中允许后重试';
       }
+      if (_src.type == 'smb') {
+        // Drop tokens from the previous listing before registering new ones.
+        try {
+          await MakuMpv.instance.smbClear();
+        } catch (_) {}
+      }
       final list = await _list(relDir);
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() => _entries = list);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() => _error = '$e');
     }
   }

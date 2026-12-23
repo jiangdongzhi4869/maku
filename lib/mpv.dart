@@ -598,6 +598,10 @@ class MakuMpv {
       })) ??
       '';
 
+  /// Clears all registered SMB proxy tokens (when leaving the SMB browser).
+  Future<void> smbClear() =>
+      channel.invokeMethod<void>('smbClear');
+
   Future<List<Track>> getTracks() async {
     final raw = await channel.invokeMethod<List<Object?>>('getTracks');
     return (raw ?? const <Object?>[])

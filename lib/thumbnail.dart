@@ -11,6 +11,7 @@ class VideoThumbnails {
 
   static final VideoThumbnails instance = VideoThumbnails._();
 
+  static const int _maxEntries = 256;
   final Map<String, Future<String?>> _cache = {};
 
   Future<String?> pathFor(
@@ -19,17 +20,29 @@ class VideoThumbnails {
     double position = 0.5,
   }) {
     final variant = '$strategy@${(position * 1000).round()}';
-    return _cache.putIfAbsent('$videoPath|$variant', () async {
+    final key = '$videoPath|$variant';
+    final cached = _cache[key];
+    if (cached != null) return cached;
+    final future = () async {
       try {
-        return await MakuMpv.instance.thumbnail(
+        final path = await MakuMpv.instance.thumbnail(
           videoPath,
           strategy: strategy,
           position: position,
         );
+        // A failed extraction must be retryable on the next build.
+        if (path == null) _cache.remove(key);
+        return path;
       } catch (_) {
+        _cache.remove(key);
         return null;
       }
-    });
+    }();
+    _cache[key] = future;
+    while (_cache.length > _maxEntries) {
+      _cache.remove(_cache.keys.first);
+    }
+    return future;
   }
 }
 

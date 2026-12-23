@@ -7,13 +7,19 @@ import jcifs.context.BaseContext
 import jcifs.smb.NtlmPasswordAuthenticator
 import jcifs.smb.SmbFile
 import jcifs.smb.SmbRandomAccessFile
+import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.URLDecoder
+import java.security.SecureRandom
+import java.util.ArrayDeque
 import java.util.Properties
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * SMB browsing + playback support (libmpv in this build has no smb:// protocol).
@@ -56,6 +62,32 @@ object SmbSupport {
         return baseCtx.withCredentials(auth)
     }
 
+    /**
+     * Decodes %XX UTF-8 escapes in one path segment without treating '+' as a
+     * space (URLDecoder's form semantics break SMB names containing '+').
+     */
+    private fun decodeSegment(s: String): String {
+        if ('%' !in s) return s
+        val out = ByteArrayOutputStream()
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (c == '%' && i + 2 < s.length) {
+                val hi = Character.digit(s[i + 1], 16)
+                val lo = Character.digit(s[i + 2], 16)
+                if (hi >= 0 && lo >= 0) {
+                    out.write((hi shl 4) or lo)
+                    i += 3
+                    continue
+                }
+            }
+            val bytes = c.toString().toByteArray(Charsets.UTF_8)
+            out.write(bytes, 0, bytes.size)
+            i++
+        }
+        return String(out.toByteArray(), Charsets.UTF_8)
+    }
+
     private fun parseUrl(url: String): SmbLoc {
         var s = url.trim()
         val scheme = s.indexOf("://")
@@ -78,7 +110,7 @@ object SmbSupport {
         require(host.isNotEmpty()) { "SMB 地址缺少主机名" }
         val segs = rest.split('/')
             .filter { it.isNotBlank() }
-            .map { URLDecoder.decode(it, "UTF-8") }
+            .map { decodeSegment(it) }
         val share = segs.firstOrNull() ?: ""
         val sub = if (segs.size > 1) segs.drop(1) else emptyList()
         return SmbLoc(host, port, share, sub)
@@ -127,12 +159,27 @@ object SmbSupport {
 
     // ---- localhost HTTP proxy ----
 
+    private const val MAX_TARGETS = 1024
+
     private val targets = ConcurrentHashMap<String, Pair<String, CIFSContext>>()
-    private var counter = 0
+    private val targetOrder = ArrayDeque<String>()
+    private val tokenRng = SecureRandom()
     private var server: ServerSocket? = null
 
     @Volatile
     private var proxyPort: Int = 0
+
+    // Bounded worker pool for proxy connections: a local app cannot exhaust
+    // threads by opening many sockets at once.
+    private val clientPool = ThreadPoolExecutor(
+        2,
+        4,
+        30L,
+        TimeUnit.SECONDS,
+        ArrayBlockingQueue(32),
+        { r -> Thread(r, "maku-smb-client").apply { isDaemon = true } },
+        ThreadPoolExecutor.AbortPolicy(),
+    ).apply { allowCoreThreadTimeOut(true) }
 
     @Synchronized
     private fun ensureServer() {
@@ -144,7 +191,11 @@ object SmbSupport {
             while (!ss.isClosed) {
                 try {
                     val sock = ss.accept()
-                    Thread { handle(sock) }.start()
+                    try {
+                        clientPool.execute { handle(sock) }
+                    } catch (_: RejectedExecutionException) {
+                        runCatching { sock.close() }
+                    }
                 } catch (e: Exception) {
                     if (!ss.isClosed) Log.w("maku-smb", "accept: ${e.message}")
                 }
@@ -155,13 +206,34 @@ object SmbSupport {
         }.start()
     }
 
+    private fun newToken(): String {
+        val bytes = ByteArray(16)
+        tokenRng.nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+    }
+
+    /** Drops every registered playback token (called when leaving the SMB browser). */
+    fun clearTargets() {
+        synchronized(targets) {
+            targets.clear()
+            targetOrder.clear()
+        }
+    }
+
     /** Registers the SMB file and returns a localhost HTTP URL mpv can open. */
     fun playUrl(url: String, username: String, password: String, relPath: String): String {
         ensureServer()
         val loc = parseUrl(url)
         val target = smbUrl(loc, relSegsOf(relPath))
-        val token = synchronized(this) { (++counter).toString() }
-        targets[token] = Pair(target, contextFor(username, password))
+        val token = newToken()
+        synchronized(targets) {
+            targets[token] = Pair(target, contextFor(username, password))
+            targetOrder.addLast(token)
+            while (targets.size > MAX_TARGETS && targetOrder.isNotEmpty()) {
+                val old = targetOrder.removeFirst()
+                targets.remove(old)
+            }
+        }
         return "http://127.0.0.1:$proxyPort/$token"
     }
 

@@ -97,7 +97,8 @@
 ## 隐私说明
 Maku 没有广告、统计、行为分析或崩溃上报，也没有自己的服务器；没有账号系统，不收集任何个人信息。
 所有数据只保存在本机：设置、播放历史、收藏、网络源及账号信息保存在应用私有 SharedPreferences
-（`shared_prefs/maku.xml`），缩略图在 `cacheDir/thumbnails`，外挂字幕副本在 `cacheDir/subs`，
+（`shared_prefs/maku.xml`；网络源信息用 Android Keystore 的 AES-GCM 密钥加密存储，并已关闭系统备份），
+缩略图在 `cacheDir/thumbnails`，外挂字幕副本在 `cacheDir/subs`，
 字体 / 着色器 / CA 证书在应用文件目录，截图在 `Pictures/Maku`。只有你播放网络链接或连接自己添加的
 网络源时才会访问网络。卸载应用会清除应用私有数据，但相册里的截图会保留，需要你自行删除。更详细的说明
 见应用内「关于 → 隐私与权限」。

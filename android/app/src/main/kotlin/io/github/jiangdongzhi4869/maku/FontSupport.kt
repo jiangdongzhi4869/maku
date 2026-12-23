@@ -18,9 +18,27 @@ object FontSupport {
             else -> throw IllegalArgumentException("仅支持 .ttf / .otf 字体文件")
         }
         val tmp = File(fontsDir, "custom_import.tmp")
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            tmp.outputStream().use { output -> input.copyTo(output) }
-        } ?: throw IllegalStateException("无法读取字体文件")
+        val maxBytes = 64L * 1024 * 1024
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                tmp.outputStream().use { output ->
+                    val buf = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > maxBytes) {
+                            throw IllegalArgumentException("字体文件过大（最大 64 MB）")
+                        }
+                        output.write(buf, 0, n)
+                    }
+                }
+            } ?: throw IllegalStateException("无法读取字体文件")
+        } catch (e: Exception) {
+            tmp.delete()
+            throw e
+        }
         val family = try {
             readFamilyName(tmp)
         } catch (_: Exception) {

@@ -429,9 +429,7 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
             TextField(
               controller: _urlCtrl,
               keyboardType: TextInputType.url,
-              onChanged: (_) {
-                if (_urlError != null) setState(() => _urlError = null);
-              },
+              onChanged: (_) => setState(() => _urlError = null),
               decoration: InputDecoration(
                 labelText: '地址',
                 hintText: _kUrlHints[_type],
@@ -444,6 +442,7 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
               const SizedBox(height: 12),
               TextField(
                 controller: _userCtrl,
+                onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                   labelText: '用户名（可选）',
                   border: OutlineInputBorder(),
@@ -460,6 +459,17 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
                   isDense: true,
                 ),
               ),
+              if (_type == 'webdav' &&
+                  _urlCtrl.text.trim().toLowerCase().startsWith('http://') &&
+                  _userCtrl.text.trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  '注意：明文 HTTP 下 Basic 认证的账号密码可能被局域网内他人截获，能用 HTTPS 请改用 HTTPS。',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                ),
+              ],
             ],
           ],
         ),

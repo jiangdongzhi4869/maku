@@ -76,6 +76,54 @@ object VideoStore {
         return out
     }
 
+    /** Finds the MediaStore URI for a video file path (null when not indexed). */
+    fun findMediaUri(context: Context, path: String): android.net.Uri? {
+        if (path.isBlank()) return null
+        val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        return try {
+            context.contentResolver.query(
+                collection,
+                arrayOf(MediaStore.Video.Media._ID),
+                "${MediaStore.Video.Media.DATA}=?",
+                arrayOf(path),
+                null,
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    ContentUris.withAppendedId(collection, c.getLong(0))
+                } else {
+                    null
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Deletes a media item after the user approved MediaStore.createDeleteRequest
+     * (the system may already have removed it) and verifies the file is gone.
+     */
+    fun deleteMediaUri(context: Context, uri: android.net.Uri, path: String): Boolean {
+        val file = File(path)
+        if (file.exists()) {
+            try {
+                context.contentResolver.delete(uri, null, null)
+            } catch (_: Exception) {
+            }
+        }
+        if (file.exists()) {
+            val ok = try {
+                file.delete()
+            } catch (_: Exception) {
+                false
+            }
+            if (ok) {
+                runCatching { MediaScannerConnection.scanFile(context, arrayOf(path), null, null) }
+            }
+        }
+        return !file.exists()
+    }
+
     /**
      * Deletes the video file at [path]. Tries the MediaStore entry first so
      * the media database stays in sync, then falls back to deleting the file
@@ -85,22 +133,9 @@ object VideoStore {
     fun deleteVideo(context: Context, path: String): Boolean {
         if (path.isBlank()) return false
         val resolver = context.contentResolver
-        val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         var deleted = false
         try {
-            var mediaUri: android.net.Uri? = null
-            resolver.query(
-                collection,
-                arrayOf(MediaStore.Video.Media._ID),
-                "${MediaStore.Video.Media.DATA}=?",
-                arrayOf(path),
-                null,
-            )?.use { c ->
-                if (c.moveToFirst()) {
-                    mediaUri = ContentUris.withAppendedId(collection, c.getLong(0))
-                }
-            }
-            val uri = mediaUri
+            val uri = findMediaUri(context, path)
             if (uri != null) {
                 deleted = try {
                     resolver.delete(uri, null, null) > 0

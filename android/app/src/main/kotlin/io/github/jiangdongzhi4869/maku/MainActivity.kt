@@ -53,11 +53,17 @@ class MainActivity : FlutterActivity() {
     private val worker = Executors.newSingleThreadExecutor { r ->
         Thread(r, "maku-session").apply { isDaemon = true }
     }
+    private val screenshotExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "maku-screenshot").apply { isDaemon = true }
+    }
     private var textureGeneration = 0
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingSubtitleResult: MethodChannel.Result? = null
     private var subtitlePickerOrientation: Int? = null
     private var pendingFontResult: MethodChannel.Result? = null
+    private var pendingDeleteResult: MethodChannel.Result? = null
+    private var pendingDeleteUri: Uri? = null
+    private var pendingDeletePath: String? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("maku", MODE_PRIVATE) }
 
@@ -233,6 +239,10 @@ class MainActivity : FlutterActivity() {
                         result.error("smb_error", e.message ?: "$e", null)
                     }
                 }
+                "smbClear" -> {
+                    SmbSupport.clearTargets()
+                    result.success(null)
+                }
                 "setKeepScreenOn" -> {
                     val on = call.argument<Boolean>("on") ?: false
                     runOnUiThread {
@@ -321,6 +331,13 @@ class MainActivity : FlutterActivity() {
                     Thread {
                         try {
                             val ok = VideoStore.deleteVideo(applicationContext, path)
+                            if (!ok) {
+                                val mediaUri = VideoStore.findMediaUri(applicationContext, path)
+                                if (mediaUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    mainHandler.post { requestMediaDelete(mediaUri, path, result) }
+                                    return@Thread
+                                }
+                            }
                             mainHandler.post { result.success(ok) }
                         } catch (e: Exception) {
                             mainHandler.post { result.error("delete_failed", e.message ?: "$e", null) }
@@ -336,11 +353,17 @@ class MainActivity : FlutterActivity() {
                 "pickFontFile" -> pickFontFile(result)
                 "openUrl" -> {
                     val url = call.argument<String>("url") ?: ""
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                        result.success(null)
-                    } catch (e: Exception) {
-                        result.error("open_url_failed", e.message, null)
+                    val uri = Uri.parse(url)
+                    val scheme = uri.scheme?.lowercase()
+                    if (scheme != "http" && scheme != "https") {
+                        result.error("open_url_failed", "Unsupported URL scheme", null)
+                    } else {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            result.success(null)
+                        } catch (e: Exception) {
+                            result.error("open_url_failed", e.message, null)
+                        }
                     }
                 }
                 "enterPip" -> enterPip(
@@ -365,12 +388,33 @@ class MainActivity : FlutterActivity() {
                 }
                 "captureCover" -> captureCover(result)
                 "storageGet" -> {
-                    result.success(prefs.getString(call.argument<String>("key"), null))
+                    val key = call.argument<String>("key") ?: ""
+                    val raw = prefs.getString(key, null)
+                    if (key == "network" && raw != null) {
+                        if (SecretStore.isEncrypted(raw)) {
+                            result.success(SecretStore.decrypt(raw) ?: raw)
+                        } else {
+                            // Migrate legacy plaintext network JSON to encrypted-at-rest.
+                            if (raw.isNotEmpty()) {
+                                SecretStore.encrypt(raw)?.let { enc ->
+                                    prefs.edit().putString(key, enc).apply()
+                                }
+                            }
+                            result.success(raw)
+                        }
+                    } else {
+                        result.success(raw)
+                    }
                 }
                 "storageSet" -> {
-                    prefs.edit()
-                        .putString(call.argument<String>("key"), call.argument<String>("value"))
-                        .apply()
+                    val key = call.argument<String>("key") ?: ""
+                    val value = call.argument<String>("value")
+                    val stored = if (key == "network" && value != null) {
+                        SecretStore.encrypt(value) ?: value
+                    } else {
+                        value
+                    }
+                    prefs.edit().putString(key, stored).apply()
                     result.success(null)
                 }
                 else -> result.notImplemented()
@@ -381,6 +425,30 @@ class MainActivity : FlutterActivity() {
             "maku/mpv_view",
             MpvViewFactory(engine),
         )
+    }
+
+    /**
+     * Asks the system to confirm deleting a media item this app does not own
+     * (Android 11+); the result comes back through onActivityResult.
+     */
+    private fun requestMediaDelete(uri: Uri, path: String, result: MethodChannel.Result) {
+        if (pendingDeleteResult != null) {
+            result.error("busy", "A delete request is already open", null)
+            return
+        }
+        try {
+            val sender = MediaStore.createDeleteRequest(contentResolver, listOf(uri)).intentSender
+            pendingDeleteResult = result
+            pendingDeleteUri = uri
+            pendingDeletePath = path
+            @Suppress("DEPRECATION")
+            startIntentSenderForResult(sender, REQUEST_DELETE_VIDEO, null, 0, 0, 0)
+        } catch (e: Exception) {
+            pendingDeleteResult = null
+            pendingDeleteUri = null
+            pendingDeletePath = null
+            result.error("delete_failed", e.message ?: "$e", null)
+        }
     }
 
     /** Runs [block] on the serial session worker and replies to Flutter on the main thread. */
@@ -445,17 +513,13 @@ class MainActivity : FlutterActivity() {
                 }
             }.start()
         } else if (requestCode == REQUEST_BANNER_VIDEO_PERMISSION) {
-            val result = pendingBannerPermResult
-            pendingBannerPermResult = null
-            result?.success(null)
+            pendingBannerPermResults.remove(REQUEST_BANNER_VIDEO_PERMISSION)?.success(null)
         } else if (requestCode == REQUEST_LOCAL_NETWORK_PERMISSION) {
             val result = pendingLocalNetworkResult
             pendingLocalNetworkResult = null
             result?.success(hasLocalNetworkPermission())
         } else if (requestCode == REQUEST_BANNER_LOCAL_NETWORK) {
-            val result = pendingBannerPermResult
-            pendingBannerPermResult = null
-            result?.success(null)
+            pendingBannerPermResults.remove(REQUEST_BANNER_LOCAL_NETWORK)?.success(null)
         }
     }
 
@@ -560,6 +624,28 @@ class MainActivity : FlutterActivity() {
             handleFontPickerResult(resultCode, data)
             return
         }
+        if (requestCode == REQUEST_DELETE_VIDEO) {
+            val result = pendingDeleteResult
+            val uri = pendingDeleteUri
+            val path = pendingDeletePath
+            pendingDeleteResult = null
+            pendingDeleteUri = null
+            pendingDeletePath = null
+            if (result == null) return
+            if (resultCode == RESULT_OK && uri != null && path != null) {
+                Thread {
+                    val ok = try {
+                        VideoStore.deleteMediaUri(applicationContext, uri, path)
+                    } catch (_: Exception) {
+                        false
+                    }
+                    mainHandler.post { result.success(ok) }
+                }.start()
+            } else {
+                result.success(false)
+            }
+            return
+        }
         if (requestCode != REQUEST_SUBTITLE_PICK) return
         requestedOrientation =
             subtitlePickerOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -591,7 +677,7 @@ class MainActivity : FlutterActivity() {
         }
         name = name.substringAfterLast('/').substringAfterLast('\\')
             .replace(Regex("[/\\\\:*?\"<>|]"), "_")
-        if (name.isBlank()) name = "subtitle"
+        if (name.isBlank() || name == "." || name == "..") name = "subtitle"
         val dir = File(cacheDir, "subs").apply { mkdirs() }
         val out = File(dir, name)
         val input = contentResolver.openInputStream(uri)
@@ -832,7 +918,7 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private var pendingBannerPermResult: MethodChannel.Result? = null
+    private val pendingBannerPermResults = HashMap<Int, MethodChannel.Result>()
     private var pendingLocalNetworkResult: MethodChannel.Result? = null
 
     /** Android 17 (API 37) gates LAN traffic behind ACCESS_LOCAL_NETWORK. */
@@ -867,7 +953,7 @@ class MainActivity : FlutterActivity() {
                     return
                 }
                 if (shouldShowRequestPermissionRationale(videoPermission())) {
-                    pendingBannerPermResult = result
+                    pendingBannerPermResults[REQUEST_BANNER_VIDEO_PERMISSION] = result
                     requestPermissions(arrayOf(videoPermission()), REQUEST_BANNER_VIDEO_PERMISSION)
                 } else {
                     // Permanently denied (or never asked): system app settings page.
@@ -902,7 +988,7 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                     return
                 }
-                pendingBannerPermResult = result
+                pendingBannerPermResults[REQUEST_BANNER_LOCAL_NETWORK] = result
                 requestPermissions(
                     arrayOf(Manifest.permission.ACCESS_LOCAL_NETWORK),
                     REQUEST_BANNER_LOCAL_NETWORK,
@@ -1025,9 +1111,9 @@ class MainActivity : FlutterActivity() {
         if (pipCloseReceiverRegistered) return
         try {
             val filter = IntentFilter(ACTION_PIP_CLOSE)
-            // The PiP close action is sent by SystemUI through our
-            // PendingIntent, so the receiver must accept that broadcast.
-            registerReceiver(pipCloseReceiver, filter, Context.RECEIVER_EXPORTED)
+            // The close action is delivered through our own PendingIntent, so
+            // it arrives with Maku's identity; keep the receiver app-private.
+            registerReceiver(pipCloseReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
             pipCloseReceiverRegistered = true
         } catch (e: Exception) {
             android.util.Log.i("maku", "registerPipCloseReceiver failed: $e")
@@ -1252,7 +1338,7 @@ class MainActivity : FlutterActivity() {
         }
         val dir = File(cacheDir, "cover").apply { mkdirs() }
         val out = File(dir, "cover_${System.currentTimeMillis()}.jpg")
-        Thread {
+        screenshotExecutor.execute {
             try {
                 val bitmap = engine.captureRawScreenshot("subtitles")
                 if (bitmap != null) {
@@ -1269,7 +1355,7 @@ class MainActivity : FlutterActivity() {
                 runCatching { out.delete() }
                 mainHandler.post { result.success(null) }
             }
-        }.start()
+        }
     }
 
     /** Saves the current video frame (subtitles included) as PNG into Pictures/Maku. */
@@ -1279,7 +1365,7 @@ class MainActivity : FlutterActivity() {
             result.error("no_engine", "Player is not ready", null)
             return
         }
-        Thread {
+        screenshotExecutor.execute {
             try {
                 val bitmap = engine.captureRawScreenshot("subtitles")
                     ?: throw IllegalStateException("mpv screenshot failed")
@@ -1301,7 +1387,7 @@ class MainActivity : FlutterActivity() {
             } catch (e: Exception) {
                 mainHandler.post { result.error("screenshot_failed", e.message ?: "$e", null) }
             }
-        }.start()
+        }
     }
 
     /** Small cache JPEG of the shot for the player's thumbnail popup. */
@@ -1400,6 +1486,7 @@ class MainActivity : FlutterActivity() {
         private const val REQUEST_BANNER_VIDEO_PERMISSION = 4204
         private const val REQUEST_LOCAL_NETWORK_PERMISSION = 4205
         private const val REQUEST_BANNER_LOCAL_NETWORK = 4206
+        private const val REQUEST_DELETE_VIDEO = 4207
         private const val ACTION_PIP_CLOSE = "io.github.jiangdongzhi4869.maku.action.PIP_CLOSE"
     }
 }
