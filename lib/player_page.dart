@@ -53,6 +53,9 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   // Controls & OSD.
   bool _controlsVisible = true;
   bool _inPip = false;
+  // Set when the user starts leaving the player so playback is stopped
+  // immediately instead of waiting for the route pop animation / dispose().
+  bool _leaving = false;
   // Last whole second persisted while in PiP (saves roughly once per second).
   int _lastPipSaveSecond = -1;
   // mpv stats overlay page currently shown: 0 hidden, 1 general, 2 frame
@@ -559,6 +562,30 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
         _saveState();
     }
   }
+
+  /// Stops audio / brightness override the moment the user initiates leaving,
+  /// without waiting for the MaterialPageRoute pop animation to finish and
+  /// dispose() to send "release" (NextPlayer-style immediate stop).
+  void _stopOnLeave() {
+    if (_leaving) return;
+    _leaving = true;
+    _saveState();
+    unawaited(MakuMpv.instance.setPause(true).catchError((_) {}));
+    unawaited(MakuMpv.instance.setPlaybackActive(false).catchError((_) {}));
+    unawaited(MakuMpv.instance.resetBrightness().catchError((_) {}));
+  }
+
+  void _leavePlayer() {
+    _stopOnLeave();
+    Navigator.of(context).maybePop();
+  }
+
+  Widget _popGuard(Widget child) => PopScope<void>(
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) _stopOnLeave();
+        },
+        child: child,
+      );
 
   @override
   void dispose() {
@@ -1768,7 +1795,9 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
       // Initial entry only: wait for the activity to finish rotating before
       // creating the video surface. After the surface exists, manual screen
       // rotation rebuilds the UI in place without blanking it.
-      return const Scaffold(backgroundColor: Colors.black, body: SizedBox.expand());
+      return _popGuard(
+        const Scaffold(backgroundColor: Colors.black, body: SizedBox.expand()),
+      );
     }
     if (!_started) {
       _started = true;
@@ -1781,7 +1810,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     // Thin read-only progress line in the system PiP window, styled like the
     // watched-progress line under the home thumbnails (theme colour, no track).
     final pipProgress = _duration > 0 ? (_position / _duration).clamp(0.0, 1.0) : 0.0;
-    return Scaffold(
+    return _popGuard(Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         fit: StackFit.expand,
@@ -1882,7 +1911,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                   children: [
                     IconButton(
                       icon: const Icon(Icons.arrow_back, color: Colors.white),
-                      onPressed: () => Navigator.of(context).maybePop(),
+                      onPressed: _leavePlayer,
                     ),
                     Expanded(
                       child: Text(
@@ -2038,6 +2067,6 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
             ),
         ],
       ),
-    );
+    ));
   }
 }

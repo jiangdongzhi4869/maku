@@ -1235,6 +1235,13 @@ class MainActivity : FlutterActivity() {
         val session = playerSession
         val engine = mpvEngine
         worker.execute {
+            // Silence mpv / release audio focus immediately, before the
+            // renderer teardown that can take a while.
+            try {
+                engine?.setPause(true)
+            } catch (t: Throwable) {
+                android.util.Log.w("maku", "mpv pause before teardown: $t")
+            }
             try {
                 session?.teardown()
             } catch (t: Throwable) {
