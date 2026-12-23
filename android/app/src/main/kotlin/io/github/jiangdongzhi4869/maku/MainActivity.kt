@@ -924,7 +924,7 @@ class MainActivity : FlutterActivity() {
     private fun streamMinVolume(am: AudioManager): Int =
         am.getStreamMinVolume(AudioManager.STREAM_MUSIC)
 
-    /** Media stream volume state: index in [min..max]. */
+    /** Media stream volume state: index in min..max. */
     private fun volumeState(): Map<String, Any> {
         val am = audioManager()
         return mapOf(

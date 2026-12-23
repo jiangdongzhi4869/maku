@@ -537,6 +537,9 @@ class MpvEngine(private val context: Context) {
                 if (!paused) {
                     paused = true
                     resumeOnFocusGain = true
+                    // Focus is only temporarily lost, but if the user resumes
+                    // manually before GAIN arrives we must request it again.
+                    hasAudioFocus = false
                     mpv?.setPropertyBoolean("pause", true)
                 }
             }

@@ -227,38 +227,6 @@ class PlayerStats {
 }
 
 /// Bridge to the Android libmpv engine (`maku/mpv` method channel).
-/// Whether [url] points at a device on the local network (RFC1918 / link-local /
-/// multicast / single-label host / .local), which Android 17 gates behind
-/// ACCESS_LOCAL_NETWORK. Loopback (127.0.0.1 / ::1 / localhost) is exempt.
-bool isLocalNetworkUrl(String url) {
-  final u = Uri.tryParse(url.trim());
-  if (u == null) return false;
-  var host = u.host.toLowerCase();
-  if (host.startsWith('[') && host.endsWith(']')) {
-    host = host.substring(1, host.length - 1);
-  }
-  if (host.isEmpty || host == 'localhost') return false;
-  final ip = InternetAddress.tryParse(host);
-  if (ip != null) {
-    if (ip.isLoopback) return false;
-    final b = ip.rawAddress;
-    if (ip.type == InternetAddressType.IPv4) {
-      return b[0] == 10 ||
-          (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
-          (b[0] == 192 && b[1] == 168) ||
-          (b[0] == 169 && b[1] == 254) ||
-          (b[0] >= 224 && b[0] <= 239);
-    }
-    if (ip.type == InternetAddressType.IPv6) {
-      // link-local fe80::/10 and unique local fc00::/7
-      return (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) ||
-          (b[0] & 0xfe) == 0xfc;
-    }
-    return false;
-  }
-  return host.endsWith('.local') || !host.contains('.');
-}
-
 class MakuMpv {
   MakuMpv._();
 
@@ -607,4 +575,36 @@ class MakuMpv {
         .map(Track.fromMap)
         .toList(growable: false);
   }
+}
+
+/// Whether [url] points at a device on the local network (RFC1918 / link-local /
+/// multicast / single-label host / .local), which Android 17 gates behind
+/// ACCESS_LOCAL_NETWORK. Loopback (127.0.0.1 / ::1 / localhost) is exempt.
+bool isLocalNetworkUrl(String url) {
+  final u = Uri.tryParse(url.trim());
+  if (u == null) return false;
+  var host = u.host.toLowerCase();
+  if (host.startsWith('[') && host.endsWith(']')) {
+    host = host.substring(1, host.length - 1);
+  }
+  if (host.isEmpty || host == 'localhost') return false;
+  final ip = InternetAddress.tryParse(host);
+  if (ip != null) {
+    if (ip.isLoopback) return false;
+    final b = ip.rawAddress;
+    if (ip.type == InternetAddressType.IPv4) {
+      return b[0] == 10 ||
+          (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+          (b[0] == 192 && b[1] == 168) ||
+          (b[0] == 169 && b[1] == 254) ||
+          (b[0] >= 224 && b[0] <= 239);
+    }
+    if (ip.type == InternetAddressType.IPv6) {
+      // link-local fe80::/10 and unique local fc00::/7
+      return (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) ||
+          (b[0] & 0xfe) == 0xfc;
+    }
+    return false;
+  }
+  return host.endsWith('.local') || !host.contains('.');
 }

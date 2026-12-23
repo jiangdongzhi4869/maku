@@ -35,20 +35,31 @@ int _compareEntries(NetEntry a, NetEntry b) {
   return a.name.toLowerCase().compareTo(b.name.toLowerCase());
 }
 
-String _unescapeXml(String s) => s
-    .replaceAllMapped(RegExp(r'&#x([0-9a-fA-F]+);'), (m) {
-      final v = int.tryParse(m.group(1)!, radix: 16);
-      return v == null ? m.group(0)! : String.fromCharCode(v);
-    })
-    .replaceAllMapped(RegExp(r'&#(\d+);'), (m) {
-      final v = int.tryParse(m.group(1)!);
-      return v == null ? m.group(0)! : String.fromCharCode(v);
-    })
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&apos;', "'")
-    .replaceAll('&amp;', '&');
+String _unescapeXml(String s) => s.replaceAllMapped(
+      RegExp(r'&(#x[0-9a-fA-F]+|#[0-9]+|lt|gt|quot|apos|amp);'),
+      (m) {
+        final entity = m.group(1)!;
+        if (entity.startsWith('#')) {
+          final hex = entity.startsWith('#x');
+          final v = int.tryParse(
+            entity.substring(hex ? 2 : 1),
+            radix: hex ? 16 : 10,
+          );
+          if (v == null || v < 0 || v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF)) {
+            return m.group(0)!;
+          }
+          return String.fromCharCode(v);
+        }
+        return switch (entity) {
+          'lt' => '<',
+          'gt' => '>',
+          'quot' => '"',
+          'apos' => "'",
+          'amp' => '&',
+          _ => m.group(0)!,
+        };
+      },
+    );
 
 /// Reads a response body with a hard byte cap and an overall time limit.
 Future<String> _readLimitedBody(

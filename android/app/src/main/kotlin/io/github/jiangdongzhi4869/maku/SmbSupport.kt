@@ -81,9 +81,13 @@ object SmbSupport {
                     continue
                 }
             }
-            val bytes = c.toString().toByteArray(Charsets.UTF_8)
+            // Copy the whole code point so supplementary characters (emoji)
+            // are not split into lone UTF-16 surrogates.
+            val cp = s.codePointAt(i)
+            val count = Character.charCount(cp)
+            val bytes = s.substring(i, i + count).toByteArray(Charsets.UTF_8)
             out.write(bytes, 0, bytes.size)
-            i++
+            i += count
         }
         return String(out.toByteArray(), Charsets.UTF_8)
     }
