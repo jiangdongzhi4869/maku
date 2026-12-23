@@ -134,6 +134,9 @@ ABI 被有意排除。
 debug 构建使用 `io.github.jiangdongzhi4869.maku.debug` 作为 applicationId、名称显示为
 「Maku Debug」，因此可以和正式版（`io.github.jiangdongzhi4869.maku`）同时安装、共存。
 
+release 构建目前使用 Android debug 签名（`android/app/build.gradle.kts` 中的
+`signingConfigs.getByName("debug")`）；如果要对外分发，请换成自己的正式签名 keystore。
+
 ## 已知限制与后续计划
 - **1.0 版本结束后开始推进 2.0**
 - 主题美化（含播放列表降低透明度）计划中
@@ -172,9 +175,21 @@ debug 构建使用 `io.github.jiangdongzhi4869.maku.debug` 作为 applicationId�
 ZeroFG — frame generation for mobile GPUs<br>
 <https://github.com/ZeroFGLabs/ZeroFG><br>
 Copyright 2026 hy300leosquizz and the ZeroFG contributors<br>
-Version: 1.3.0 (commit 1e4b887)<br>
+Based on: `main` 分支 commit `02d0374`（1.3.0 之后；tag `v1.3.0` = `1e4b887`）<br>
 Used under: Apache-2.0<br>
-Local changes: none（未修改地内置在 `android/app/src/main/cpp/third_party/zerofg`，随附 `LICENSE`、`LICENSE-GPL-2.0` 与 `ATTRIBUTION.md`）。
+Local changes（内置子集位于 `android/app/src/main/cpp/third_party/zerofg`，保留 `LICENSE`、
+`LICENSE-GPL-2.0` 与 `ATTRIBUTION.md`）：
+- `src/df/df_context.cc`：每个 bind pass 的描述符写入合并为一次 `vkUpdateDescriptorSets`
+  （`FlushWrites`，来自 Maku Lite 1.0.12），减少 Adreno 上每帧描述符写入开销
+- `CMakeLists.txt`、`tools/compile_vulkan13_shader.py`：针对 Android NDK 构建精简脚本
+  （开启 `ZEROFG_DF_DIRECT_RGBA8` 时编译直接 RGBA8 着色器变体；去掉 Vulkan SDK 工具路径覆盖
+  与外部预编译校验脚本）
+- `shaders/prebuilt/rc3/df_halo.h`、`df_final_rgba8.h`、`df_final_phase_rgba8.h`、
+  `df_clean_t_rgba8.h`：用本地工具链重新生成的预编译 SPIR-V 头（SPIR-V ID 与上游预编译头不同；
+  着色器源码未改）
+- `README.md`：按内置子集调整构建说明
+
+修改过的 ZeroFG 文件顶部已按 `ATTRIBUTION.md` 要求加上 “From ZeroFG …, modified for Maku” 说明。
 
 ### 播放内核 — libmpv AAR
 来源：[midasvo/libmpv-android](https://github.com/midasvo/libmpv-android)（fork 自
@@ -199,6 +214,10 @@ Local changes: none（未修改地内置在 `android/app/src/main/cpp/third_part
 | [libxml2](https://gitlab.gnome.org/GNOME/libxml2) | 2.15.4 | MIT |
 | [libc++_shared（Android NDK）](https://developer.android.com/ndk) | — | Apache-2.0 WITH LLVM-exception |
 | libplayer（JNI 封装，midasvo/libmpv-android） | — | MIT |
+
+预编译的 `libmpv.so`（`third_party/mpv/arm64-v8a/libmpv.so`）来自 Maven Central 上的 AAR
+`io.github.midasvo:libmpv:1.5.1`，对应源码为 [midasvo/libmpv-android](https://github.com/midasvo/libmpv-android)
+的 `v1.5.1` tag（commit `c876346`）。
 
 AAR 中 `libmpv.so` / FFmpeg 的 GPL-3.0-or-later 许可同样覆盖整个应用的分发。
 

@@ -151,6 +151,10 @@ Debug builds use the application ID `io.github.jiangdongzhi4869.maku.debug` and 
 "Maku Debug", so a debug build can be installed side by side with the release build (which keeps
 `io.github.jiangdongzhi4869.maku`).
 
+Release builds are currently signed with the Android debug keystore
+(`signingConfigs.getByName("debug")` in `android/app/build.gradle.kts`). Replace it with your own
+release keystore before distributing a build.
+
 ## Known limitations & roadmap
 - **Work on 2.0 will start after the 1.0 release is finished**
 - UI theme polish (including a more translucent playlist sheet) is planned
@@ -197,10 +201,22 @@ contributors.
 ZeroFG — frame generation for mobile GPUs<br>
 <https://github.com/ZeroFGLabs/ZeroFG><br>
 Copyright 2026 hy300leosquizz and the ZeroFG contributors<br>
-Version: 1.3.0 (commit 1e4b887)<br>
+Based on: `main` commit `02d0374` (post-1.3.0; tag `v1.3.0` = `1e4b887`)<br>
 Used under: Apache-2.0<br>
-Local changes: none (vendored unmodified under `android/app/src/main/cpp/third_party/zerofg`,
-including its `LICENSE`, `LICENSE-GPL-2.0` and `ATTRIBUTION.md`).
+Local changes (vendored subset under `android/app/src/main/cpp/third_party/zerofg`, with its
+`LICENSE`, `LICENSE-GPL-2.0` and `ATTRIBUTION.md` kept):
+- `src/df/df_context.cc`: descriptor writes of a bind pass are batched into one
+  `vkUpdateDescriptorSets` call (`FlushWrites`, from Maku Lite 1.0.12) to cut descriptor churn on Adreno
+- `CMakeLists.txt`, `tools/compile_vulkan13_shader.py`: build scripts trimmed for the Android NDK
+  build (direct-RGBA8 shader variants compiled when `ZEROFG_DF_DIRECT_RGBA8` is on; Vulkan SDK
+  tool-path overrides and the external prebuilt-check script removed)
+- `shaders/prebuilt/rc3/df_halo.h`, `df_final_rgba8.h`, `df_final_phase_rgba8.h`,
+  `df_clean_t_rgba8.h`: prebuilt SPIR-V headers regenerated with the local toolchain (SPIR-V IDs
+  differ from upstream's prebuilt headers; shader sources are unchanged)
+- `README.md`: build notes adjusted for the vendored subset
+
+Modified ZeroFG files carry a “From ZeroFG …, modified for Maku” header as requested by
+`ATTRIBUTION.md`.
 
 ### Playback engine — libmpv AAR
 Source: [midasvo/libmpv-android](https://github.com/midasvo/libmpv-android) (a fork of
@@ -225,6 +241,10 @@ Source: [midasvo/libmpv-android](https://github.com/midasvo/libmpv-android) (a f
 | [libxml2](https://gitlab.gnome.org/GNOME/libxml2) | 2.15.4 | MIT |
 | [libc++_shared (Android NDK)](https://developer.android.com/ndk) | — | Apache-2.0 WITH LLVM-exception |
 | libplayer (JNI wrapper, midasvo/libmpv-android) | — | MIT |
+
+The prebuilt `libmpv.so` (`third_party/mpv/arm64-v8a/libmpv.so`) comes from the Maven Central AAR
+`io.github.midasvo:libmpv:1.5.1`; the corresponding source is the `v1.5.1` tag (commit `c876346`)
+of [midasvo/libmpv-android](https://github.com/midasvo/libmpv-android).
 
 The GPL-3.0-or-later of the AAR's `libmpv.so` / FFmpeg libraries also covers the application as a
 whole when distributed.

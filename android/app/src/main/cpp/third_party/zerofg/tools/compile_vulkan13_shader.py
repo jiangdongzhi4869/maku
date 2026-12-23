@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0 OR GPL-2.0-or-later
+# From ZeroFG main 02d0374 (post-1.3.0; https://github.com/ZeroFGLabs/ZeroFG), modified for Maku.
 
 """Compile one ZeroFG compute shader for Vulkan 1.3 and emit a C header."""
 

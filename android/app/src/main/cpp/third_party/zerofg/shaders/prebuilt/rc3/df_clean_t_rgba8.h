@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0 OR GPL-2.0-or-later
+// From ZeroFG main 02d0374 (post-1.3.0; https://github.com/ZeroFGLabs/ZeroFG), modified for Maku (prebuilt SPIR-V regenerated with the local toolchain).
 // Generated from df_clean_t.comp for Vulkan 1.3.
 #pragma once
 #include <cstdint>
