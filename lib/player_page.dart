@@ -1879,30 +1879,33 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
           curve: Curves.easeOutCubic,
           child: SizedBox(
             width: width,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color.fromRGBO(30, 31, 40, alpha),
-                    Color.fromRGBO(18, 19, 26, alpha),
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color.fromRGBO(30, 31, 40, alpha),
+                      Color.fromRGBO(18, 19, 26, alpha),
+                    ],
+                  ),
+                  border: Border(
+                    left: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.42),
+                      blurRadius: 30,
+                      offset: const Offset(-12, 0),
+                    ),
                   ],
                 ),
-                border: Border(
-                  left: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+                child: Material(
+                  color: Colors.transparent,
+                  child: child,
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.42),
-                    blurRadius: 30,
-                    offset: const Offset(-12, 0),
-                  ),
-                ],
-              ),
-              child: Material(
-                color: Colors.transparent,
-                child: child,
               ),
             ),
           ),
@@ -1917,6 +1920,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     required Widget body,
   }) {
     return SafeArea(
+      left: false,
       child: Column(
         children: [
           Padding(
@@ -2113,10 +2117,13 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
               ),
             ),
             SizedBox(
-              width: 36,
+              width: 44,
               child: Text(
                 '$pct%',
                 textAlign: TextAlign.right,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.clip,
                 style: const TextStyle(
                   color: Color(0xFFD7DBFF),
                   fontSize: 12.5,
@@ -2477,7 +2484,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                 ),
               ),
             ),
-          if (_controlsVisible)
+          if (_controlsVisible && _openPanel == null)
             Positioned(
               left: 0,
               right: 0,
@@ -2485,7 +2492,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
               height: 84,
               child: _topScrim(),
             ),
-          if (_controlsVisible)
+          if (_controlsVisible && _openPanel == null)
             Positioned(
               left: 0,
               right: 0,
@@ -2495,7 +2502,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                 child: _buildTopBar(),
               ),
             ),
-          if (_controlsVisible)
+          if (_controlsVisible && _openPanel == null)
             Positioned(
               left: 0,
               right: 0,
@@ -2503,7 +2510,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
               height: 116,
               child: _bottomScrim(),
             ),
-          if (_controlsVisible)
+          if (_controlsVisible && _openPanel == null)
             Positioned(
               left: 0,
               right: 0,
