@@ -53,7 +53,7 @@ latency badge, and an independent subtitle layer while interpolating).
 | Tap | Show / hide controls |
 | Double tap (center) | Play / pause, or seek ±N seconds (configurable) |
 | Horizontal swipe | Seek — speed matches Reex (≈0.3 s of video per dp, independent of duration) |
-| Vertical swipe (left half) | Screen brightness — changes the real system brightness when WRITE_SETTINGS is granted, otherwise only the app window |
+| Vertical swipe (left half) | Player window brightness — a window-level override only; never changes system brightness or auto-brightness, and resets automatically when leaving the player |
 | Vertical swipe (right half) | System media volume |
 | Long press | Speed boost while held |
 
@@ -96,15 +96,13 @@ Each gesture can be disabled in Settings → Gestures.
   (插帧: enable 2× interpolation, full-size interpolation canvas), About
 - About → Privacy & permissions page, plus the MiSans license
 - Permission reminder banner at the top of Settings ("N features off") when a manual permission is
-  missing (media reading, picture-in-picture, all-files access, modify system settings). Tapping the
+  missing (media reading, picture-in-picture, all-files access, local network). Tapping the
   exclamation mark opens a dialog listing each permission with a short explanation and a "Go enable"
   button; ✕ dismisses the banner permanently
 
 ## Permissions
 - **READ_MEDIA_VIDEO**: required to list local videos
 - **All files access** (optional): needed only by the hidden-video scan
-- **Modify system settings / WRITE_SETTINGS** (optional): lets the brightness gesture change the
-  real system brightness
 - **Local network / ACCESS_LOCAL_NETWORK** (Android 17+): required by the system to reach LAN
   devices (SMB / WebDAV / FTP / IPTV sources and local-network video links); requested at runtime
   the first time you open a local network source

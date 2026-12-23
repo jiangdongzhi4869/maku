@@ -94,12 +94,6 @@ const List<_PendingFeature> _kPendingFeatures = [
     '「显示隐藏视频」需要它来扫描 .nomedia 文件夹和以 . 开头的隐藏文件',
   ),
   _PendingFeature(
-    'writeSettings',
-    Icons.brightness_medium_outlined,
-    '修改系统设置权限',
-    '播放时滑动调节手机实际亮度；未开启时亮度只在本应用窗口内生效',
-  ),
-  _PendingFeature(
     'localNetwork',
     Icons.lan_outlined,
     '本地网络权限',
@@ -407,8 +401,7 @@ class _SettingsGroupPage extends StatefulWidget {
   State<_SettingsGroupPage> createState() => _SettingsGroupPageState();
 }
 
-class _SettingsGroupPageState extends State<_SettingsGroupPage>
-    with WidgetsBindingObserver {
+class _SettingsGroupPageState extends State<_SettingsGroupPage> {
   HistorySettings get _h => MakuStore.instance.settings;
   PlayerSettings get _p => MakuStore.instance.player;
   LibrarySettings get _lib => MakuStore.instance.library;
@@ -418,33 +411,10 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage>
   /// preview renders with the actual glyphs instead of the bundled MiSans.
   String? _customPreviewFamily;
 
-  /// null while the WRITE_SETTINGS check is still running.
-  bool? _canWriteSettings;
-
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _checkWriteSettings();
     if (_usingCustomFont) _loadCustomPreviewFont();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _checkWriteSettings();
-  }
-
-  Future<void> _checkWriteSettings() async {
-    try {
-      final ok = await MakuMpv.instance.hasWriteSettings();
-      if (mounted) setState(() => _canWriteSettings = ok);
-    } catch (_) {}
   }
 
   bool get _usingCustomFont =>
@@ -954,26 +924,9 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage>
         ),
         SwitchListTile(
           title: const Text('左侧垂直滑动'),
-          subtitle: const Text('调节亮度'),
+          subtitle: const Text('调节播放窗口亮度，不影响系统亮度与自动亮度'),
           value: _p.verticalLeftEnabled,
           onChanged: (v) => _update(() => _p.verticalLeftEnabled = v),
-        ),
-        ListTile(
-          leading: const Icon(Icons.brightness_medium_outlined),
-          title: const Text('系统亮度控制权限'),
-          subtitle: const Text('「修改系统设置」权限用于调节手机实际亮度，百分比与系统亮度条一致；退出播放时恢复原来的自动亮度设置'),
-          trailing: Text(
-            _canWriteSettings == true ? '已授权' : '去授权',
-            style: _canWriteSettings == true
-                ? null
-                : TextStyle(color: Theme.of(context).colorScheme.primary),
-          ),
-          onTap: _canWriteSettings == true
-              ? null
-              : () async {
-                  await MakuMpv.instance.requestWriteSettings();
-                  await _checkWriteSettings();
-                },
         ),
         SwitchListTile(
           title: const Text('右侧垂直滑动'),
@@ -1144,11 +1097,6 @@ class _PermissionsPage extends StatelessWidget {
       Icons.wifi_tethering_outlined,
       '本地网络（ACCESS_LOCAL_NETWORK）',
       'Android 17 起访问局域网设备需要单独授权。仅在你打开 SMB / WebDAV / FTP / IPTV 等网络源或播放局域网视频地址时申请；只用于连接你指定的局域网设备，不用于扫描或发现设备。',
-    ),
-    (
-      Icons.brightness_medium_outlined,
-      '修改系统设置（WRITE_SETTINGS）',
-      '可选的特殊权限，仅用于在播放视频时滑动调节屏幕亮度时修改手机的实际亮度（按系统亮度百分比显示）。未授权时亮度只在本应用窗口内生效；可在「设置 → 手势 → 系统亮度控制权限」中开启。退出播放时会释放亮度控制并恢复原来的自动亮度状态。',
     ),
   ];
 

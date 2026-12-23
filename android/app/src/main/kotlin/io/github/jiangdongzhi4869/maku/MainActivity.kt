@@ -67,14 +67,11 @@ class MainActivity : FlutterActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("maku", MODE_PRIVATE) }
 
-    // Brightness: only used when we cannot write system settings. The value is
-    // a user-facing percentage (0..100).
+    // Brightness: a window-level override on the player window only, as a
+    // user-facing percentage (0..100). System brightness, auto-brightness mode
+    // and WRITE_SETTINGS are never touched; the override disappears with the
+    // window automatically.
     private var windowBrightnessPercent: Double? = null
-
-    // System brightness state saved before the player switches auto-brightness
-    // to manual; restored when leaving the player.
-    private var savedBrightnessMode: Int? = null
-    private var savedBrightnessRaw: Int? = null
 
     // Fractional accumulator for smooth system media volume dragging.
     private var volumeAccum: Float = Float.NaN
@@ -269,19 +266,11 @@ class MainActivity : FlutterActivity() {
                 "getBrightness" -> {
                     result.success(getBrightnessPercent())
                 }
-                "hasWriteSettings" -> {
-                    result.success(Settings.System.canWrite(this))
-                }
-                "requestWriteSettings" -> {
-                    requestWriteSettings()
-                    result.success(null)
-                }
                 "permissionStatus" -> {
                     val status = mapOf(
                         "video" to hasVideoPermission(),
                         "pip" to hasPipPermission(),
                         "allFiles" to hasAllFilesAccess(),
-                        "writeSettings" to Settings.System.canWrite(this),
                         "localNetwork" to hasLocalNetworkPermission(),
                     )
                     android.util.Log.i("maku", "permissionStatus $status")
@@ -695,7 +684,7 @@ class MainActivity : FlutterActivity() {
         return out.absolutePath
     }
 
-    // ---- system brightness & media volume ----
+    // ---- window brightness & media volume ----
 
     private fun brightnessSettingMin(): Int {
         val sys = android.content.res.Resources.getSystem()
@@ -727,7 +716,10 @@ class MainActivity : FlutterActivity() {
         else (kotlin.math.exp((g - 0.55991073) / 0.17883277) + 0.28466892) / 12.0
     }
 
-    /** Current user-facing screen brightness percentage (0..100). */
+    /**
+     * Current brightness percentage (0..100): the active window override, or
+     * the current system brightness (read-only) as the player's starting value.
+     */
     private fun getBrightnessPercent(): Double {
         windowBrightnessPercent?.let { return it }
         if (Build.VERSION.SDK_INT >= 37) {
@@ -751,68 +743,21 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
-     * Sets the real screen brightness. With WRITE_SETTINGS granted this changes
-     * the system brightness (percentage unit on Android 17+, raw setting on
-     * older releases) and temporarily switches auto-brightness to manual so
-     * the value sticks. Returns {system, percent}: whether system brightness
-     * was applied, and the resulting actual brightness percentage.
+     * Applies a window-level brightness override to the current (player)
+     * window only. System brightness and auto-brightness mode are untouched;
+     * the override disappears automatically when this window leaves.
      */
     private fun setBrightnessPercent(percent: Double): Map<String, Any> {
         val p = percent.coerceIn(0.0, 100.0)
-        if (Settings.System.canWrite(this)) {
-            try {
-                rememberBrightnessMode()
-                if (Build.VERSION.SDK_INT >= 37) {
-                    val dm = applicationContext.getSystemService(DisplayManager::class.java)
-                        ?: throw IllegalStateException("no DisplayManager")
-                    dm.setBrightness(
-                        Display.DEFAULT_DISPLAY,
-                        p.toFloat(),
-                        DisplayManager.BRIGHTNESS_UNIT_PERCENTAGE,
-                    )
-                } else {
-                    val min = brightnessSettingMin()
-                    val max = brightnessSettingMax()
-                    val linear = gammaPercentToLinear(p)
-                    val raw = (min + linear * (max - min)).roundToInt().coerceIn(min, max)
-                    Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, raw)
-                }
-                windowBrightnessPercent = null
-                clearWindowBrightnessOverride()
-                return mapOf("system" to true, "percent" to getBrightnessPercent())
-            } catch (e: Exception) {
-                android.util.Log.i("maku", "setBrightness system failed: $e")
-            }
-        }
         applyWindowBrightness(p)
         windowBrightnessPercent = p
         return mapOf("system" to false, "percent" to p)
     }
 
-    /** Saves the original brightness mode/value on first adjustment of a session. */
-    private fun rememberBrightnessMode() {
-        if (savedBrightnessMode != null) return
-        val mode = Settings.System.getInt(
-            contentResolver,
-            Settings.System.SCREEN_BRIGHTNESS_MODE,
-            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
-        )
-        val raw = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
-        savedBrightnessMode = mode
-        savedBrightnessRaw = raw
-        if (mode == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC) {
-            Settings.System.putInt(
-                contentResolver,
-                Settings.System.SCREEN_BRIGHTNESS_MODE,
-                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
-            )
-        }
-    }
-
     /**
-     * Window brightness override fallback when WRITE_SETTINGS is not granted.
-     * Uses the percentage unit where the platform supports it (API 37.2+), so
-     * the system brightness slider shows the same value.
+     * Window brightness override. Uses the percentage unit where the platform
+     * supports it, otherwise converts the gamma percentage to linear raw
+     * window brightness.
      */
     private fun applyWindowBrightness(percent: Double) {
         val lp = window.attributes
@@ -845,49 +790,10 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /**
-     * Releases the brightness override when leaving the player and restores
-     * auto-brightness if it was on before the session started.
-     */
+    /** Clears the window override so system brightness applies again. */
     private fun resetBrightness() {
         windowBrightnessPercent = null
         clearWindowBrightnessOverride()
-        val mode = savedBrightnessMode
-        val raw = savedBrightnessRaw
-        savedBrightnessMode = null
-        savedBrightnessRaw = null
-        if (mode == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC) {
-            try {
-                if (Settings.System.canWrite(this)) {
-                    if (raw != null) {
-                        Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, raw)
-                    }
-                    Settings.System.putInt(
-                        contentResolver,
-                        Settings.System.SCREEN_BRIGHTNESS_MODE,
-                        Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC,
-                    )
-                }
-            } catch (e: Exception) {
-                android.util.Log.i("maku", "restore auto brightness failed: $e")
-            }
-        }
-    }
-
-    private fun requestWriteSettings() {
-        try {
-            startActivity(
-                Intent(
-                    Settings.ACTION_MANAGE_WRITE_SETTINGS,
-                    Uri.parse("package:$packageName"),
-                )
-            )
-        } catch (_: Exception) {
-            try {
-                startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS))
-            } catch (_: Exception) {
-            }
-        }
     }
 
     private fun hasVideoPermission(): Boolean =
@@ -972,10 +878,6 @@ class MainActivity : FlutterActivity() {
             }
             "allFiles" -> {
                 requestAllFilesAccessSetting()
-                result.success(null)
-            }
-            "writeSettings" -> {
-                requestWriteSettings()
                 result.success(null)
             }
             "pip" -> {

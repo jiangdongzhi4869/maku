@@ -74,7 +74,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   double _seekStartPos = 0;
   double _seekDeltaX = 0;
   bool _verticalLeft = true;
-  double _brightness = 50; // screen brightness, percent 0..100
+  double _brightness = 50; // window brightness, percent 0..100
   double _speedBeforeLongPress = 1.0;
   bool _boosting = false;
   Timer? _saveTimer;
@@ -931,12 +931,11 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     } catch (_) {}
   }
 
-  Future<void> _setSystemBrightness(double percent) async {
+  Future<void> _setPlayerBrightness(double percent) async {
     try {
       final r = await MakuMpv.instance.setBrightness(percent.roundToDouble());
       if (!mounted) return;
-      final p = r.percent.round();
-      _showOsd(r.system ? '亮度 $p%' : '亮度 $p%（未授权修改系统设置）');
+      _showOsd('亮度 ${r.percent.round()}%');
     } catch (_) {
       if (mounted) _showOsd('亮度 ${percent.round()}%');
     }
@@ -966,7 +965,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     if (_verticalLeft) {
       if (!_p.verticalLeftEnabled) return;
       _brightness = (_brightness + delta * 100).clamp(0.0, 100.0);
-      _setSystemBrightness(_brightness);
+      _setPlayerBrightness(_brightness);
     } else {
       if (!_p.verticalRightEnabled) return;
       _adjustSystemVolume(delta);

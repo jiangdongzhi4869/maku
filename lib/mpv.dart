@@ -104,8 +104,9 @@ class Track {
   }
 }
 
-/// Result of a brightness change: whether system brightness was changed and
-/// the actual screen brightness percentage afterwards.
+/// Result of a brightness change: the applied window brightness percentage.
+/// [system] is always false: Maku only overrides its own window brightness and
+/// never changes the system brightness setting or auto-brightness mode.
 class BrightnessResult {
   const BrightnessResult({required this.system, required this.percent});
 
@@ -289,8 +290,9 @@ class MakuMpv {
   Future<void> setKeepScreenOn(bool on) =>
       channel.invokeMethod<void>('setKeepScreenOn', {'on': on});
 
-  /// Sets screen brightness in user-facing percent (0..100). Returns whether
-  /// the real system brightness was changed and the resulting actual percent.
+  /// Sets the player window brightness in user-facing percent (0..100).
+  /// Only a window-level override is applied; system brightness and
+  /// auto-brightness are untouched.
   Future<BrightnessResult> setBrightness(double percent) async {
     final raw = await channel.invokeMethod<Map<Object?, Object?>>(
       'setBrightness',
@@ -302,25 +304,16 @@ class MakuMpv {
     );
   }
 
-  /// Releases the brightness override and restores auto-brightness if it was
-  /// enabled before the player changed the brightness.
+  /// Clears the window brightness override so system brightness applies again.
   Future<void> resetBrightness() => channel.invokeMethod<void>('resetBrightness');
 
-  /// Current screen brightness in user-facing percent (0..100), matching the
-  /// system brightness slider.
+  /// Current brightness in user-facing percent (0..100): the active window
+  /// override, or the system brightness as the player's starting value.
   Future<double> getBrightness() async =>
       (await channel.invokeMethod<num>('getBrightness'))?.toDouble() ?? 50.0;
 
-  /// Whether the app may modify system settings (needed to change the real
-  /// screen brightness).
-  Future<bool> hasWriteSettings() async =>
-      (await channel.invokeMethod<bool>('hasWriteSettings')) ?? false;
-
-  /// Opens the system screen where the user can allow modifying system settings.
-  Future<void> requestWriteSettings() => channel.invokeMethod<void>('requestWriteSettings');
-
   /// Status of the permissions/features the user may need to enable manually:
-  /// `video`, `pip`, `allFiles`, `writeSettings`, `localNetwork`.
+  /// `video`, `pip`, `allFiles`, `localNetwork`.
   Future<Map<String, bool>> permissionStatus() async {
     final raw = await channel.invokeMethod<Map<Object?, Object?>>('permissionStatus');
     if (raw == null) return const {};
@@ -328,7 +321,7 @@ class MakuMpv {
   }
 
   /// Opens the system screen where [which] (`video` | `pip` | `allFiles` |
-  /// `writeSettings` | `localNetwork`) can be enabled.
+  /// `localNetwork`) can be enabled.
   Future<void> openPermissionSetting(String which) =>
       channel.invokeMethod<void>('openPermissionSetting', {'which': which});
 
