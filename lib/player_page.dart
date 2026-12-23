@@ -63,6 +63,10 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   int _statsPage = 0;
   // Open side panel in the player: null, 'playlist' or 'more'.
   String? _openPanel;
+
+  // Rows currently expanded inline inside the «更多» side panel: subtitle,
+  // audio, delay, speed and scale.
+  final Set<String> _expandedMoreRows = {};
   Timer? _hideTimer;
   String? _osd;
   Timer? _osdTimer;
@@ -546,6 +550,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
             if (interpWasOn) _p.interpEnabled = false;
             _controlsVisible = false;
             _openPanel = null;
+            _expandedMoreRows.clear();
             _osd = null;
             _shotPreview = null;
             _dragSeeking = false;
@@ -1010,6 +1015,32 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   // ---- track, subtitle, speed & playlist sheets ----
 
   Future<void> _setTrack(String prop, String value) async {
+    final type = prop == 'sid' ? 'sub' : (prop == 'aid' ? 'audio' : null);
+    if (type != null) {
+      final selectedId = int.tryParse(value);
+      // Reflect the new radio selection immediately in the open More panel;
+      // mpv's refreshed track list confirms it a moment later.
+      setState(() {
+        _tracks = [
+          for (final t in _tracks)
+            if (t.type == type)
+              Track(
+                id: t.id,
+                type: t.type,
+                title: t.title,
+                lang: t.lang,
+                codec: t.codec,
+                selected: value != 'no' && t.id == selectedId,
+                external: t.external,
+                externalFilename: t.externalFilename,
+                defaultTrack: t.defaultTrack,
+                forced: t.forced,
+              )
+            else
+              t,
+        ];
+      });
+    }
     await MakuMpv.instance.setProperty(prop, value);
     await Future<void>.delayed(const Duration(milliseconds: 300));
     await _refreshTracks();
@@ -1056,93 +1087,6 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
         if (mounted && _coverPath == cover) setState(() => _coverPath = null);
       }
     }
-  }
-
-  Future<void> _showTrackSheet({required bool subtitle}) async {
-    final type = subtitle ? 'sub' : 'audio';
-    final prop = subtitle ? 'sid' : 'aid';
-    final tracks = _tracks.where((t) => t.type == type).toList();
-    final anySelected = tracks.any((t) => t.selected);
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.9),
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  subtitle ? '字幕轨道' : '音频轨道',
-                  style: Theme.of(ctx).textTheme.titleMedium,
-                ),
-              ),
-            if (subtitle)
-              ListTile(
-                leading: const Icon(Icons.folder_open_outlined),
-                title: const Text('打开字幕文件…'),
-                subtitle: const Text('从存储中选择 .srt / .ass / .ssa / .vtt'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _addSubtitleFile();
-                },
-              ),
-            const Divider(height: 1),
-            ListTile(
-              leading: Icon(anySelected ? Icons.radio_button_unchecked : Icons.radio_button_checked),
-              title: const Text('关闭'),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                _setTrack(prop, 'no');
-              },
-            ),
-            for (final t in tracks)
-              ListTile(
-                leading: Icon(t.selected ? Icons.radio_button_checked : Icons.radio_button_unchecked),
-                title: Text(t.label),
-                subtitle: t.external ? const Text('外挂') : null,
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _setTrack(prop, '${t.id}');
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _showSpeedSheet() async {
-    const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.9),
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              const Padding(padding: EdgeInsets.all(16), child: Text('播放倍速')),
-              for (final s in speeds)
-                ListTile(
-                  leading: Icon((s - _speed).abs() < 0.001
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_unchecked),
-                  title: Text('${s}x'),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    MakuMpv.instance.setProperty('speed', '$s');
-                  },
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   /// Keeps native's "playing on the player page" flag in sync so leaving
@@ -1287,6 +1231,8 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     _showOsd(_mirrored ? '镜像：开' : '镜像：关');
   }
 
+  static const List<double> _kSpeedPresets = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
+
   static const Map<String, String> _kScaleLabels = {
     'fit': '适应屏幕',
     'fill': '铺满屏幕（裁剪）',
@@ -1311,130 +1257,34 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
         .setProperty('options/video-aspect-override', forced ? m : 'no');
   }
 
-  Future<void> _showScaleSheet() async {
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('画面尺寸', style: Theme.of(ctx).textTheme.titleMedium),
-                ),
-              ),
-              for (final e in _kScaleLabels.entries)
-                ListTile(
-                  dense: true,
-                  leading: Icon(
-                    _p.scaleMode == e.key
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_unchecked,
-                    size: 20,
-                  ),
-                  title: Text(e.value),
-                  onTap: () => Navigator.of(ctx).pop(e.key),
-                ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (picked == null || !mounted) return;
+  Future<void> _setScaleMode(String picked) async {
     setState(() => _p.scaleMode = picked);
     await MakuStore.instance.saveSettings();
     await _applyVideoScale();
-    _showOsd('画面：${_kScaleLabels[picked] ?? picked}');
   }
 
-  Future<void> _showDelaySheet() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) {
-        double sub = _subDelay;
-        double aud = _audioDelay;
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            Widget block(String title, double value, ValueChanged<double> onChanged) {
-              Widget btn(String label, double delta) => TextButton(
-                    onPressed: () {
-                      final nv = double.parse(
-                          (value + delta).clamp(-60.0, 60.0).toStringAsFixed(1));
-                      setSheetState(() => onChanged(nv));
-                    },
-                    child: Text(label),
-                  );
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Text(title, style: Theme.of(ctx).textTheme.titleMedium),
-                        const Spacer(),
-                        Text(
-                          '${value > 0 ? '+' : ''}${value.toStringAsFixed(1)} s',
-                          style: TextStyle(
-                            fontSize: 18,
-                            color: value == 0 ? null : Theme.of(ctx).colorScheme.primary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        btn('-1s', -1),
-                        btn('-0.1s', -0.1),
-                        btn('+0.1s', 0.1),
-                        btn('+1s', 1),
-                        btn('重置', -value),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-            }
+  void _setSpeed(double value) {
+    setState(() => _speed = value);
+    unawaited(MakuMpv.instance.setProperty('speed', '$value'));
+  }
 
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                      child: Text('延迟调节', style: Theme.of(ctx).textTheme.titleMedium),
-                    ),
-                    block('字幕延迟', sub, (v) {
-                      sub = v;
-                      setState(() => _subDelay = v);
-                      MakuMpv.instance.setProperty('sub-delay', v.toStringAsFixed(2));
-                      MakuMpv.instance.setSubtitleDelay(v);
-                      _saveState();
-                    }),
-                    block('音轨延迟', aud, (v) {
-                      aud = v;
-                      setState(() => _audioDelay = v);
-                      MakuMpv.instance.setProperty('audio-delay', v.toStringAsFixed(2));
-                      _saveState();
-                    }),
-                    const SizedBox(height: 8),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
+  void _applyDelay(bool subtitle, double value) {
+    final nv = double.parse(value.clamp(-60.0, 60.0).toStringAsFixed(1));
+    final applied = nv == 0 ? 0.0 : nv;
+    setState(() {
+      if (subtitle) {
+        _subDelay = applied;
+      } else {
+        _audioDelay = applied;
+      }
+    });
+    if (subtitle) {
+      unawaited(MakuMpv.instance.setProperty('sub-delay', applied.toStringAsFixed(2)));
+      unawaited(MakuMpv.instance.setSubtitleDelay(applied));
+    } else {
+      unawaited(MakuMpv.instance.setProperty('audio-delay', applied.toStringAsFixed(2)));
+    }
+    _saveState();
   }
 
   Widget _barButton(IconData icon, String tooltip, VoidCallback? onPressed,
@@ -1839,9 +1689,11 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     setState(() {
       if (_openPanel == panel) {
         _openPanel = null;
+        if (panel == 'more') _expandedMoreRows.clear();
       } else {
         _openPanel = panel;
         _controlsVisible = true;
+        if (panel == 'more') _expandedMoreRows.clear();
       }
     });
     if (_openPanel == null) _scheduleHide();
@@ -1849,13 +1701,22 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
 
   void _closePanel() {
     if (_openPanel == null) return;
-    setState(() => _openPanel = null);
+    setState(() {
+      _openPanel = null;
+      _expandedMoreRows.clear();
+    });
     _scheduleHide();
   }
 
   void _panelAction(VoidCallback action) {
     _closePanel();
     action();
+  }
+
+  void _toggleMoreRow(String key) {
+    setState(() {
+      if (!_expandedMoreRows.remove(key)) _expandedMoreRows.add(key);
+    });
   }
 
   double _panelWidth() {
@@ -1995,6 +1856,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     String? trailing,
     Widget? trailingWidget,
     VoidCallback? onTap,
+    bool? expanded,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
@@ -2035,6 +1897,19 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                       ),
                     ),
                   ?trailingWidget,
+                  if (expanded != null) ...[
+                    const SizedBox(width: 2),
+                    AnimatedRotation(
+                      turns: expanded ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOut,
+                      child: Icon(
+                        Icons.expand_more,
+                        size: 18,
+                        color: Colors.white.withValues(alpha: 0.45),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -2227,8 +2102,323 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     );
   }
 
+  Widget _panelExpansion({required bool open, required Widget child}) {
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: open
+          ? Padding(
+              padding: const EdgeInsets.fromLTRB(18, 2, 18, 8),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(10, 9, 10, 10),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.04),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.055)),
+                ),
+                child: child,
+              ),
+            )
+          : const SizedBox(width: double.infinity, height: 0),
+    );
+  }
+
+  Widget _panelExpandDivider() => Container(
+        height: 1,
+        margin: const EdgeInsets.symmetric(vertical: 5),
+        color: Colors.white.withValues(alpha: 0.07),
+      );
+
+  Widget _panelTrackRow({
+    required bool selected,
+    required String title,
+    String? subtitle,
+    IconData? leadingIcon,
+    VoidCallback? onTap,
+  }) {
+    const accent = Color(0xFFBCC3FA);
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 38),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Row(
+              children: [
+                if (leadingIcon != null)
+                  Icon(leadingIcon, size: 18, color: Colors.white.withValues(alpha: 0.76))
+                else
+                  Container(
+                    width: 16,
+                    height: 16,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: selected ? accent : Colors.white.withValues(alpha: 0.42),
+                        width: 2,
+                      ),
+                    ),
+                    child: selected
+                        ? Center(
+                            child: Container(
+                              width: 8,
+                              height: 8,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: accent,
+                              ),
+                            ),
+                          )
+                        : null,
+                  ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: selected || leadingIcon != null
+                              ? const Color(0xFFF4F4F8)
+                              : Colors.white.withValues(alpha: 0.86),
+                          fontSize: 13,
+                        ),
+                      ),
+                      if (subtitle != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: selected
+                                  ? const Color(0xFFD7DBFF)
+                                  : const Color(0xA3F4F4F8),
+                              fontSize: 11,
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTrackExpansion({required bool subtitle}) {
+    final type = subtitle ? 'sub' : 'audio';
+    final prop = subtitle ? 'sid' : 'aid';
+    final tracks = _tracks.where((t) => t.type == type).toList();
+    final anySelected = tracks.any((t) => t.selected);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (subtitle) ...[
+          _panelTrackRow(
+            selected: false,
+            leadingIcon: Icons.folder_open_outlined,
+            title: '打开字幕文件…',
+            subtitle: '从存储中选择 .srt / .ass / .ssa / .vtt',
+            onTap: () => _panelAction(() { unawaited(_addSubtitleFile()); }),
+          ),
+          _panelExpandDivider(),
+        ],
+        _panelTrackRow(
+          selected: !anySelected,
+          title: '关闭',
+          onTap: () => unawaited(_setTrack(prop, 'no')),
+        ),
+        for (final t in tracks)
+          _panelTrackRow(
+            selected: t.selected,
+            title: t.label,
+            subtitle: t.external ? '外挂' : null,
+            onTap: () => unawaited(_setTrack(prop, '${t.id}')),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildDelayExpansion() {
+    Widget button(String label, VoidCallback onTap) {
+      return Material(
+        color: Colors.white.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+            ),
+            child: Text(
+              label,
+              style: const TextStyle(
+                color: Color(0xFFF4F4F8),
+                fontSize: 11.5,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget block(String title, double value, bool subtitle) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(
+                title,
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.82), fontSize: 13),
+              ),
+              const Spacer(),
+              Text(
+                '${value > 0 ? '+' : ''}${value.toStringAsFixed(1)} s',
+                style: const TextStyle(
+                  color: Color(0xFFD7DBFF),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 5,
+            runSpacing: 5,
+            children: [
+              button('-1s', () => _applyDelay(subtitle, value - 1)),
+              button('-0.1s', () => _applyDelay(subtitle, value - 0.1)),
+              button('+0.1s', () => _applyDelay(subtitle, value + 0.1)),
+              button('+1s', () => _applyDelay(subtitle, value + 1)),
+              button('重置', () => _applyDelay(subtitle, 0)),
+            ],
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        block('字幕延迟', _subDelay, true),
+        Container(
+          height: 1,
+          margin: const EdgeInsets.only(top: 9, bottom: 8),
+          color: Colors.white.withValues(alpha: 0.06),
+        ),
+        block('音轨延迟', _audioDelay, false),
+      ],
+    );
+  }
+
+  Widget _pickChip({required String label, required bool active, required VoidCallback onTap}) {
+    const accent = Color(0xFFBCC3FA);
+    return Material(
+      color: active ? accent.withValues(alpha: 0.18) : Colors.white.withValues(alpha: 0.05),
+      borderRadius: BorderRadius.circular(9),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(9),
+        onTap: onTap,
+        child: Container(
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: active
+                  ? accent.withValues(alpha: 0.42)
+                  : Colors.white.withValues(alpha: 0.08),
+            ),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: active ? const Color(0xFFD7DBFF) : Colors.white.withValues(alpha: 0.82),
+              fontSize: 11.5,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSpeedExpansion() {
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 4,
+        mainAxisSpacing: 6,
+        crossAxisSpacing: 6,
+        mainAxisExtent: 30,
+      ),
+      itemCount: _kSpeedPresets.length,
+      itemBuilder: (ctx, i) {
+        final s = _kSpeedPresets[i];
+        return _pickChip(
+          label: '${s}x',
+          active: (s - _speed).abs() < 0.001,
+          onTap: () => _setSpeed(s),
+        );
+      },
+    );
+  }
+
+  Widget _buildScaleExpansion() {
+    final entries = _kScaleLabels.entries.toList();
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 6,
+        crossAxisSpacing: 6,
+        mainAxisExtent: 30,
+      ),
+      itemCount: entries.length,
+      itemBuilder: (ctx, i) {
+        final e = entries[i];
+        return _pickChip(
+          label: e.value,
+          active: _p.scaleMode == e.key,
+          onTap: () => unawaited(_setScaleMode(e.key)),
+        );
+      },
+    );
+  }
+
   Widget _buildMorePanel() {
     final showRotate = !_videoPortrait;
+    final expanded = _expandedMoreRows;
     return _panelScaffold(
       title: '更多',
       body: ListView(
@@ -2239,26 +2429,46 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
             icon: Icons.subtitles_outlined,
             title: '字幕',
             trailing: _selectedTrackLabel('sub'),
-            onTap: () => _panelAction(() { unawaited(_showTrackSheet(subtitle: true)); }),
+            expanded: expanded.contains('subtitle'),
+            onTap: () => _toggleMoreRow('subtitle'),
+          ),
+          _panelExpansion(
+            open: expanded.contains('subtitle'),
+            child: _buildTrackExpansion(subtitle: true),
           ),
           _panelRow(
             icon: Icons.audiotrack_outlined,
             title: '音轨',
             trailing: _selectedTrackLabel('audio'),
-            onTap: () => _panelAction(() { unawaited(_showTrackSheet(subtitle: false)); }),
+            expanded: expanded.contains('audio'),
+            onTap: () => _toggleMoreRow('audio'),
+          ),
+          _panelExpansion(
+            open: expanded.contains('audio'),
+            child: _buildTrackExpansion(subtitle: false),
           ),
           _panelRow(
             icon: Icons.timer_outlined,
             title: '延迟调整',
             trailing:
                 '字幕 ${_subDelay.toStringAsFixed(1)}s · 音轨 ${_audioDelay.toStringAsFixed(1)}s',
-            onTap: () => _panelAction(() { unawaited(_showDelaySheet()); }),
+            expanded: expanded.contains('delay'),
+            onTap: () => _toggleMoreRow('delay'),
+          ),
+          _panelExpansion(
+            open: expanded.contains('delay'),
+            child: _buildDelayExpansion(),
           ),
           _panelRow(
             icon: Icons.speed,
             title: '播放倍速',
             trailing: '${_speed.toStringAsFixed(2)}x',
-            onTap: () => _panelAction(() { unawaited(_showSpeedSheet()); }),
+            expanded: expanded.contains('speed'),
+            onTap: () => _toggleMoreRow('speed'),
+          ),
+          _panelExpansion(
+            open: expanded.contains('speed'),
+            child: _buildSpeedExpansion(),
           ),
           _panelDivider(),
           _panelSectionLabel('画面'),
@@ -2266,7 +2476,12 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
             icon: Icons.aspect_ratio,
             title: '画面尺寸',
             trailing: _kScaleLabels[_p.scaleMode] ?? _p.scaleMode,
-            onTap: () => _panelAction(() { unawaited(_showScaleSheet()); }),
+            expanded: expanded.contains('scale'),
+            onTap: () => _toggleMoreRow('scale'),
+          ),
+          _panelExpansion(
+            open: expanded.contains('scale'),
+            child: _buildScaleExpansion(),
           ),
           _panelRow(
             icon: Icons.flip,
