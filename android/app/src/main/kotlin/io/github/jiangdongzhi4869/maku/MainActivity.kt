@@ -1428,7 +1428,7 @@ class MainActivity : FlutterActivity() {
             // Leaving PiP either expands the player (onResume follows) or
             // closes the PiP window with X (stays in the background).
             pipExitCheckPending = true
-            mainHandler.postDelayed(pipExitCheckTask, 800)
+            mainHandler.postDelayed(pipExitCheckTask, 300)
         }
     }
 
