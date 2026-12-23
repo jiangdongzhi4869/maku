@@ -1469,39 +1469,29 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
           const Spacer(),
           if (_p.showStatsBadge && !_inPip) ...[
             _buildFpsChip(compact: compact),
-            SizedBox(width: compact ? 4 : 6),
-          ],
-          Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  const Color(0xFF272A39).withValues(alpha: 0.64),
-                  const Color(0xFF0E0F16).withValues(alpha: 0.64),
-                ],
-              ),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _frameStepButton(Icons.chevron_left, '上一帧', 'frame-back-step',
-                    compact: compact),
-                Container(
-                  width: 1,
-                  height: compact ? 14 : 16,
-                  color: Colors.white.withValues(alpha: 0.08),
-                ),
-                _frameStepButton(Icons.chevron_right, '下一帧', 'frame-step',
-                    compact: compact),
-              ],
-            ),
-          ),
-          if (showRotate) ...[
             SizedBox(width: compact ? 2 : 4),
-            bar(Icons.screen_rotation, '旋转 180°', _rotateScreen),
+            Container(
+              width: 1,
+              height: compact ? 12 : 14,
+              margin: EdgeInsets.symmetric(horizontal: compact ? 1 : 3),
+              color: Colors.white.withValues(alpha: 0.14),
+            ),
+            SizedBox(width: compact ? 1 : 3),
+          ],
+          _frameStepButton(Icons.chevron_left, '上一帧', 'frame-back-step',
+              compact: compact),
+          _frameStepButton(Icons.chevron_right, '下一帧', 'frame-step',
+              compact: compact),
+          if (showRotate) ...[
+            SizedBox(width: compact ? 2 : 3),
+            _barButton(
+              Icons.screen_rotation,
+              '旋转 180°',
+              _rotateScreen,
+              width: compact ? 30 : 34,
+              height: compact ? 30 : 32,
+              iconSize: compact ? 19 : 20,
+            ),
           ],
         ],
       );
@@ -1516,28 +1506,45 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   }) {
     return IconButton(
       tooltip: tooltip,
-      icon: Icon(icon, color: Colors.white, size: compact ? 17 : 19),
+      icon: Icon(
+        icon,
+        color: Colors.white.withValues(alpha: 0.88),
+        size: compact ? 17 : 18,
+      ),
       padding: EdgeInsets.zero,
       constraints: BoxConstraints.tightFor(
         width: compact ? 28 : 32,
-        height: compact ? 26 : 29,
+        height: compact ? 28 : 32,
       ),
       style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
       onPressed: () => MakuMpv.instance.command([command]),
     );
   }
 
-  /// Live FPS / source FPS / latency chip inside the bottom bar (replaces the
-  /// old top-right badge in 2.0). Hidden in PiP and when the setting is off.
+  /// Live FPS / source FPS / latency readout inside the bottom bar (replaces
+  /// the old top-right badge in 2.0). Light inline text matching the bare
+  /// transport buttons; hidden in PiP and when the setting is off.
   Widget _buildFpsChip({required bool compact}) {
     final s = _stats;
     final fs = compact ? 10.5 : 11.5;
     const tab = [FontFeature.tabularFigures()];
+    final shadows = <Shadow>[
+      Shadow(
+        color: Colors.black.withValues(alpha: 0.65),
+        blurRadius: 3,
+        offset: const Offset(0, 1),
+      ),
+    ];
     final Widget child;
     if (!s.active) {
       child = Text(
         s.direct ? (compact ? '直通模式' : '实时帧率：直通模式不可用') : '实时帧率 --',
-        style: TextStyle(fontSize: fs, color: Colors.white70, fontFeatures: tab),
+        style: TextStyle(
+          fontSize: fs,
+          color: Colors.white.withValues(alpha: 0.7),
+          fontFeatures: tab,
+          shadows: shadows,
+        ),
       );
     } else {
       final out = s.outputFps.toStringAsFixed(1);
@@ -1547,27 +1554,28 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 7,
-            height: 7,
+            width: 6,
+            height: 6,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: const Color(0xFF7CE38B),
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFF7CE38B).withValues(alpha: 0.75),
-                  blurRadius: 4,
+                  color: const Color(0xFF7CE38B).withValues(alpha: 0.55),
+                  blurRadius: 3,
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 5),
           Text(
             '实时 $out FPS',
             style: TextStyle(
               fontSize: fs,
               fontWeight: FontWeight.w600,
-              color: const Color(0xFF7CE38B),
+              color: const Color(0xFFA9EFB3),
               fontFeatures: tab,
+              shadows: shadows,
             ),
           ),
           if (!compact) ...[
@@ -1575,54 +1583,48 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
               ' · ',
               style: TextStyle(
                 fontSize: fs,
-                color: Colors.white.withValues(alpha: 0.28),
+                color: Colors.white.withValues(alpha: 0.22),
                 fontFeatures: tab,
+                shadows: shadows,
               ),
             ),
             Text(
               '源 $src',
               style: TextStyle(
                 fontSize: fs,
-                color: Colors.white.withValues(alpha: 0.58),
+                color: Colors.white.withValues(alpha: 0.52),
                 fontFeatures: tab,
+                shadows: shadows,
               ),
             ),
             Text(
               ' · ',
               style: TextStyle(
                 fontSize: fs,
-                color: Colors.white.withValues(alpha: 0.28),
+                color: Colors.white.withValues(alpha: 0.22),
                 fontFeatures: tab,
+                shadows: shadows,
               ),
             ),
             Text(
               lat,
               style: TextStyle(
                 fontSize: fs,
-                color: Colors.white.withValues(alpha: 0.58),
+                color: Colors.white.withValues(alpha: 0.52),
                 fontFeatures: tab,
+                shadows: shadows,
               ),
             ),
           ],
         ],
       );
     }
-    return Container(
-      height: compact ? 26 : 27,
-      padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 9),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            const Color(0xFF262938).withValues(alpha: 0.64),
-            const Color(0xFF0E0F16).withValues(alpha: 0.64),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.09)),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: SizedBox(
+        height: compact ? 24 : 28,
+        child: Center(widthFactor: 1, child: child),
       ),
-      child: Center(widthFactor: 1, child: child),
     );
   }
 
@@ -1725,10 +1727,11 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     return math.min(360.0, s.width * 0.86);
   }
 
-  Widget _panelShell({required bool open, required Widget child}) {
+  Widget _panelShell({Key? key, required bool open, required Widget child}) {
     final alpha = _p.panelOpacity.clamp(0.30, 1.0).toDouble();
     final width = _panelWidth();
     return Positioned(
+      key: key,
       top: 0,
       bottom: 0,
       right: 0,
@@ -1857,6 +1860,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     Widget? trailingWidget,
     VoidCallback? onTap,
     bool? expanded,
+    bool active = false,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
@@ -1872,7 +1876,13 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Row(
                 children: [
-                  Icon(icon, size: 20, color: Colors.white.withValues(alpha: 0.76)),
+                  Icon(
+                    icon,
+                    size: 20,
+                    color: active
+                        ? const Color(0xFFD7DBFF)
+                        : Colors.white.withValues(alpha: 0.76),
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -1889,10 +1899,11 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                         trailing,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Color(0xA3F4F4F8),
+                        style: TextStyle(
+                          color: active ? const Color(0xFFD7DBFF) : const Color(0xA3F4F4F8),
                           fontSize: 12.5,
-                          fontFeatures: [FontFeature.tabularFigures()],
+                          fontWeight: active ? FontWeight.w600 : null,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ),
@@ -1912,36 +1923,6 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                   ],
                 ],
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _panelSwitch({required bool value, required ValueChanged<bool> onChanged}) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => onChanged(!value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        width: 38,
-        height: 22,
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          color: value ? const Color(0xFFBCC3FA) : Colors.white.withValues(alpha: 0.16),
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: AnimatedAlign(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-          child: Container(
-            width: 16,
-            height: 16,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: value ? const Color(0xFF1A1D33) : Colors.white,
             ),
           ),
         ),
@@ -2487,7 +2468,8 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
             icon: Icons.flip,
             title: '镜像反转',
             trailing: _mirrored ? '开' : '关',
-            onTap: () => _panelAction(_toggleMirror),
+            active: _mirrored,
+            onTap: () => unawaited(_toggleMirror()),
           ),
           if (showRotate)
             _panelRow(
@@ -2500,26 +2482,23 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
           _panelRow(
             icon: Icons.slow_motion_video,
             title: '插帧 2×',
-            trailingWidget: _panelSwitch(
-              value: _interpOn,
-              onChanged: (v) => unawaited(_setInterpolation(v)),
-            ),
+            trailing: _interpOn ? '开' : '关',
+            active: _interpOn,
+            onTap: () => unawaited(_setInterpolation(!_interpOn)),
           ),
           _panelRow(
             icon: Icons.crop_free,
             title: '全尺寸插帧画布',
-            trailingWidget: _panelSwitch(
-              value: _p.interpFullSize,
-              onChanged: (v) => unawaited(_setInterpFullSize(v)),
-            ),
+            trailing: _p.interpFullSize ? '开' : '关',
+            active: _p.interpFullSize,
+            onTap: () => unawaited(_setInterpFullSize(!_p.interpFullSize)),
           ),
           _panelRow(
             icon: Icons.speed,
             title: '显示帧率 / 延时角标',
-            trailingWidget: _panelSwitch(
-              value: _p.showStatsBadge,
-              onChanged: (v) => unawaited(_setShowStatsBadge(v)),
-            ),
+            trailing: _p.showStatsBadge ? '开' : '关',
+            active: _p.showStatsBadge,
+            onTap: () => unawaited(_setShowStatsBadge(!_p.showStatsBadge)),
           ),
           _panelDivider(),
           _panelSectionLabel('统计'),
@@ -2780,10 +2759,12 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
             ),
           ),
           _panelShell(
+            key: const ValueKey('playlistPanel'),
             open: _openPanel == 'playlist',
             child: _buildPlaylistPanel(),
           ),
           _panelShell(
+            key: const ValueKey('morePanel'),
             open: _openPanel == 'more',
             child: _buildMorePanel(),
           ),

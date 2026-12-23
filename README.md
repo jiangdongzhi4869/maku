@@ -72,7 +72,9 @@ Each gesture can be disabled in Settings → Gestures.
   dock (transport on the left; live FPS / source FPS / latency chip, frame-step and rotate on the
   right), and right-side translucent 更多 / 播放列表 panels in landscape sharing a panel-opacity
   setting (default 50%, range 30%–100%). 更多 expands 字幕 / 音轨 / 延迟调整 / 播放倍速 / 画面尺寸
-  inline downward, with track radios and speed / scale chips updating the row summary directly
+  inline downward, with track radios and speed / scale chips updating the row summary directly;
+  镜像反转 and the 插帧 switches toggle inline as 开 / 关 without closing the panel, and the bottom bar
+  shows FPS / latency as light inline text before bare frame-step and rotate buttons
 - System picture-in-picture with a thin theme-colour progress line at the bottom; closing the PiP
   window (X or swipe-away) stops playback, saves the exact position and removes the task; leaving the
   app while a video is playing (Home / recents gesture, or dismissing an OEM floating window) pauses
