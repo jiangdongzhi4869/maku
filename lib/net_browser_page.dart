@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import 'format.dart';
+import 'ftp_line_decoder.dart';
 import 'mpv.dart';
 import 'player_page.dart';
 import 'store.dart';
@@ -212,8 +213,7 @@ class FtpClient {
   final String password;
 
   Socket? _ctrl;
-  final List<int> _byteBuf = [];
-  final List<String> _lines = [];
+  final FtpLineDecoder _rx = FtpLineDecoder();
   final List<Completer<void>> _waiters = [];
   String _reply = '';
   bool _closed = false;
@@ -269,30 +269,18 @@ class FtpClient {
   }
 
   void _onData(List<int> data) {
-    // Keep raw bytes: a multi-byte UTF-8 character may span TCP chunks, so
-    // decode only complete lines (delimited by 0x0A).
-    _byteBuf.addAll(data);
-    if (_byteBuf.length > 1024 * 1024) {
-      _byteBuf.clear();
+    // Raw bytes are buffered and complete lines decoded as UTF-8 (see
+    // FtpLineDecoder) so multi-byte characters split across TCP chunks work.
+    _rx.add(data);
+    if (_rx.error != null) {
       _closed = true;
-      _closeError = 'FTP 响应过长';
-      _wake();
-      return;
+      _closeError = _rx.error;
     }
-    var start = 0;
-    for (var i = 0; i < _byteBuf.length; i++) {
-      if (_byteBuf[i] != 0x0A) continue;
-      var end = i;
-      if (end > start && _byteBuf[end - 1] == 0x0D) end--;
-      _lines.add(utf8.decode(_byteBuf.sublist(start, end), allowMalformed: true));
-      start = i + 1;
-    }
-    if (start > 0) _byteBuf.removeRange(0, start);
     _wake();
   }
 
   Future<String> _readLine() async {
-    while (_lines.isEmpty) {
+    while (!_rx.hasLine) {
       if (_closed) {
         throw 'FTP 连接已断开${_closeError == null ? '' : '：$_closeError'}';
       }
@@ -305,7 +293,7 @@ class FtpClient {
         rethrow;
       }
     }
-    return _lines.removeAt(0);
+    return _rx.takeLine();
   }
 
   Future<int> _readReply() async {

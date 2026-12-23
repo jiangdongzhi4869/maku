@@ -352,6 +352,7 @@ class MpvEngine(private val context: Context) {
      */
     fun captureRawScreenshot(mode: String = "subtitles"): android.graphics.Bitmap? {
         val lib = mpv ?: return null
+        var bmp: android.graphics.Bitmap? = null
         return try {
             val node = lib.commandNode(MpvNode.command("screenshot-raw", mode))
             val map = node.map ?: return null
@@ -362,15 +363,22 @@ class MpvEngine(private val context: Context) {
             val pixels = map["data"]?.bytes ?: map["pixels"]?.bytes
             Log.i("maku", "screenshot-raw ${w}x$h stride=$stride fmt=$format bytes=${pixels?.size}")
             if (w <= 0 || h <= 0 || stride <= 0 || pixels == null) return null
-            val bmp = android.graphics.Bitmap.createBitmap(
-                w, h, android.graphics.Bitmap.Config.ARGB_8888,
-            )
-            val row = IntArray(w)
             val bpp = if (format == "bgr0" || format == "rgb0" || format == "rgba" || format == "bgra" || format == "argb") 4 else 0
-            if (bpp == 0) {
-                bmp.recycle()
+            if (bpp == 0 || stride < w * 4) return null
+            // Reject truncated data instead of reading past the end of the buffer.
+            val minBytes = (h - 1).toLong() * stride + w.toLong() * 4
+            if (pixels.size.toLong() < minBytes) {
+                Log.w("maku", "screenshot-raw buffer too small: ${pixels.size} < $minBytes")
                 return null
             }
+            // Only one row of Ints is used (not a full-frame IntArray); the
+            // source pixel ByteArray and this ARGB Bitmap are the two live
+            // full-frame buffers while converting.
+            val b = android.graphics.Bitmap.createBitmap(
+                w, h, android.graphics.Bitmap.Config.ARGB_8888,
+            )
+            bmp = b
+            val row = IntArray(w)
             for (y in 0 until h) {
                 val base = y * stride
                 for (x in 0 until w) {
@@ -388,10 +396,16 @@ class MpvEngine(private val context: Context) {
                         else -> 0xFF000000.toInt()
                     }
                 }
-                bmp.setPixels(row, 0, w, 0, y, w, 1)
+                b.setPixels(row, 0, w, 0, y, w, 1)
             }
-            bmp
+            bmp = null // ownership passed to the caller
+            b
+        } catch (e: OutOfMemoryError) {
+            bmp?.let { runCatching { it.recycle() } }
+            Log.w("maku", "captureRawScreenshot out of memory")
+            null
         } catch (e: Exception) {
+            bmp?.let { runCatching { it.recycle() } }
             Log.i("maku", "captureRawScreenshot failed: $e")
             null
         }

@@ -1374,21 +1374,25 @@ class MainActivity : FlutterActivity() {
         val dir = File(cacheDir, "cover").apply { mkdirs() }
         val out = File(dir, "cover_${System.currentTimeMillis()}.jpg")
         screenshotExecutor.execute {
+            var bitmap: Bitmap? = null
             try {
-                val bitmap = engine.captureRawScreenshot("subtitles")
-                if (bitmap != null) {
-                    out.outputStream().use { o ->
-                        bitmap.compress(Bitmap.CompressFormat.JPEG, 90, o)
+                val bmp = engine.captureRawScreenshot("subtitles")
+                bitmap = bmp
+                if (bmp != null) {
+                    val ok = out.outputStream().use { o ->
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 90, o)
                     }
-                    bitmap.recycle()
+                    if (!ok) throw IllegalStateException("JPEG encode failed")
                     dir.listFiles()?.forEach { if (it != out) runCatching { it.delete() } }
                     mainHandler.post { result.success(out.absolutePath) }
                 } else {
                     mainHandler.post { result.success(null) }
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 runCatching { out.delete() }
                 mainHandler.post { result.success(null) }
+            } finally {
+                bitmap?.let { if (!it.isRecycled) runCatching { it.recycle() } }
             }
         }
     }
@@ -1401,14 +1405,15 @@ class MainActivity : FlutterActivity() {
             return
         }
         screenshotExecutor.execute {
+            var bitmap: Bitmap? = null
             try {
-                val bitmap = engine.captureRawScreenshot("subtitles")
+                val bmp = engine.captureRawScreenshot("subtitles")
                     ?: throw IllegalStateException("mpv screenshot failed")
+                bitmap = bmp
                 val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
                 val name = "Maku_$stamp.png"
-                val saved = saveBitmapToGallery(bitmap, name)
-                val preview = saveScreenshotPreview(bitmap)
-                bitmap.recycle()
+                val saved = saveBitmapToGallery(bmp, name)
+                val preview = saveScreenshotPreview(bmp)
                 mainHandler.post {
                     result.success(
                         mapOf(
@@ -1419,8 +1424,12 @@ class MainActivity : FlutterActivity() {
                         )
                     )
                 }
+            } catch (e: OutOfMemoryError) {
+                mainHandler.post { result.error("screenshot_failed", "内存不足，截图失败", null) }
             } catch (e: Exception) {
                 mainHandler.post { result.error("screenshot_failed", e.message ?: "$e", null) }
+            } finally {
+                bitmap?.let { if (!it.isRecycled) runCatching { it.recycle() } }
             }
         }
     }
@@ -1479,9 +1488,9 @@ class MainActivity : FlutterActivity() {
             }
             val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
             resolver.update(uri, done, null, null)
-        } catch (e: Exception) {
+        } catch (t: Throwable) {
             runCatching { resolver.delete(uri, null, null) }
-            throw e
+            throw t
         }
         // MediaStore may rename on a name collision: read back the actual name.
         var actual = name
