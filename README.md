@@ -9,7 +9,8 @@ It includes native Vulkan **2× frame interpolation** powered by
 [ZeroFG](https://github.com/ZeroFGLabs/ZeroFG) (half-size / full-size work canvas, live FPS and
 latency badge, and an independent subtitle layer while interpolating).
 
-> **Status**: early development (version 1.0.0); **work on 2.0 will start after the 1.0 release is finished**.  
+> **Status**: version 2.0.0 (2.0 development in progress; the major player page layout overhaul is
+> already implemented).  
 > This repository is source-only. No compiled APK / binary release is provided.  
 > Clone it and build it yourself.
 
@@ -165,8 +166,7 @@ Release builds are currently signed with the Android debug keystore
 release keystore before distributing a build.
 
 ## Known limitations & roadmap
-- **Work on 2.0 will start after the 1.0 release is finished**
-- UI theme polish (including a more translucent playlist sheet) is planned
+- Further 2.0 UI polish (typography and settings-page layout) is planned
 - Frame interpolation (ZeroFG) works with embedded MKV ASS/SSA and external ASS/SSA/SRT subtitles
   through the independent layer; other subtitles (embedded SRT/PGS, network streams) are still
   burned in by mpv and may flicker slightly with interpolation on. Subtitle style settings do not
@@ -174,16 +174,18 @@ release keystore before distributing a build.
 - SMB uses SMB2/3 (SMB1-only servers are not supported); on Windows both the share permissions
   and the folder NTFS permissions must grant the account read access
 
-## 2.0 roadmap (work starts after the 1.0 release is finished)
-- Redesigned theme and typography/layout
-- 小黄鸭 LSFG frame interpolation via an external `Lossless.dll` (supplied by the user; not bundled
+## 2.0 roadmap (in progress)
+- [x] Major player page layout overhaul (compact top bar, one-piece bottom dock, inline expanding
+  更多 rows, 开 / 关 toggles, shared 30%–100% panel opacity)
+- [x] Light / dark / follow-system theme switch with a soft off-white light theme
+- [ ] Redesigned theme and typography/layout (further polish)
+- [ ] 小黄鸭 LSFG frame interpolation via an external `Lossless.dll` (supplied by the user; not bundled
   or distributed with the app)
-- Super-resolution / upscaling (cannot be enabled together with frame interpolation)
-- Audio parsing / selection
-- In-app error log viewer
-- Major player page layout overhaul
-- User-selectable custom theme colours
-- More features are being planned…
+- [ ] Super-resolution / upscaling (cannot be enabled together with frame interpolation)
+- [ ] Audio parsing / selection
+- [ ] In-app error log viewer
+- [ ] User-selectable custom theme colours
+- [ ] More features are being planned…
 
 ## License
 The application source in this repository is licensed under the **GNU General Public License v3.0 or
