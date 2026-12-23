@@ -469,6 +469,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
             if (paused) _controlsVisible = true;
           });
           _scheduleHide();
+          _syncPlaybackActive();
           return;
         }
         if (name == 'eof-reached') {
@@ -507,11 +508,13 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
         _refreshVideoInfo();
         _scheduleHide();
         _restoreState();
+        _syncPlaybackActive();
       case 'endFile':
         final args = call.arguments as Map<Object?, Object?>?;
         final reason = args?['reason'] as int? ?? 0;
         final error = args?['error'] as int? ?? 0;
         setState(() => _fileLoaded = false);
+        _syncPlaybackActive();
         // MPV_END_FILE_REASON_ERROR == 4.
         if (reason == 4 || error != 0) _onLoadFailed();
       case 'pipChanged':
@@ -548,6 +551,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
           unawaited(MakuStore.instance.saveSettings());
           unawaited(MakuMpv.instance.setInterpolation(false).catchError((_) => false));
         }
+        _syncPlaybackActive();
         if (!inPip) _scheduleHide();
       case 'pipCloseRequested':
         // The system PiP close (X) button was tapped: persist the exact
@@ -568,6 +572,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     _osdTimer?.cancel();
     _shotTimer?.cancel();
     _shotAnim.dispose();
+    unawaited(MakuMpv.instance.setPlaybackActive(false).catchError((_) {}));
     MakuMpv.channel.setMethodCallHandler(null);
     MakuMpv.instance.release();
     MakuMpv.instance.setKeepScreenOn(false);
@@ -678,6 +683,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     }
     if (next < 0) {
       setState(() => _error = '无法播放：$_currentTitle');
+      _syncPlaybackActive();
       return;
     }
     final from = _index;
@@ -721,6 +727,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
       _controlsVisible = true;
       _statsPage = 0;
     });
+    _syncPlaybackActive();
     _applyOrientationIfNeeded();
     try {
       if (statsWasOn) {
@@ -735,6 +742,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
           userAgent: _current.userAgent, referrer: _current.referrer);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
+      _syncPlaybackActive();
       return;
     }
     if (mounted) _showOsd('${_index + 1}/${_playlist.length}  $_currentTitle');
@@ -1137,6 +1145,15 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
           ),
         ),
       ),
+    );
+  }
+
+  /// Keeps native's "playing on the player page" flag in sync so leaving
+  /// the app pauses playback (but never while already in PiP).
+  void _syncPlaybackActive() {
+    final active = _fileLoaded && !_paused && _error == null && !_inPip;
+    unawaited(
+      MakuMpv.instance.setPlaybackActive(active).catchError((_) {}),
     );
   }
 

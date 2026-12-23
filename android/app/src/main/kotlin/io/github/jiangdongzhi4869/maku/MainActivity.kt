@@ -89,6 +89,10 @@ class MainActivity : FlutterActivity() {
     // System PiP state: whether the activity is currently in PiP, and whether
     // the user closed the PiP window with its X button.
     private var pipActive = false
+    // Set by the player page while a video is actually playing; leaving the
+    // app (Home / recents gesture, or dismissing an OEM floating window)
+    // pauses playback instead of continuing in the background.
+    private var playbackActive = false
     private var pipCloseHandling = false
     private var pipPlaybackStopped = false
     private var pipCloseReceiverRegistered = false
@@ -303,7 +307,12 @@ class MainActivity : FlutterActivity() {
                     result.success(setVolumePercent(call.argument<Double>("percent") ?: 100.0))
                 }
                 "release" -> {
+                    playbackActive = false
                     teardownPlaybackAsync()
+                    result.success(null)
+                }
+                "setPlaybackActive" -> {
+                    playbackActive = call.argument<Boolean>("active") ?: false
                     result.success(null)
                 }
                 "createVideoTexture" -> createVideoTexture(
@@ -1161,6 +1170,32 @@ class MainActivity : FlutterActivity() {
     override fun onPause() {
         activityResumed = false
         super.onPause()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // In Android PiP, onStop with no resume means the PiP window was
+        // swiped away / dismissed without our close action: stop playback.
+        if (pipActive && !activityResumed && !pipCloseHandling) {
+            android.util.Log.i("maku", "PiP dismissed without resume, stopping playback")
+            handlePipCloseRequest()
+            return
+        }
+        // Leaving the app while a video is playing (Home / recents gesture,
+        // or swiping away an OEM floating window) pauses it. Returning keeps
+        // it paused; the user resumes manually.
+        if (playbackActive && !pipActive && !pipCloseHandling &&
+            !isInPictureInPictureMode &&
+            pendingSubtitleResult == null && pendingFontResult == null) {
+            android.util.Log.i("maku", "left app while playing: pausing")
+            worker.execute {
+                try {
+                    mpvEngine?.setPause(true)
+                } catch (_: Exception) {
+                }
+            }
+            playbackActive = false
+        }
     }
 
     /** Stops mpv / releases the video texture / restores brightness after a PiP close. */

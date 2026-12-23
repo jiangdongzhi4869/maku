@@ -475,6 +475,11 @@ class MakuMpv {
   Future<bool> enterPip({int width = 16, int height = 9}) async =>
       (await channel.invokeMethod<bool>('enterPip', {'width': width, 'height': height})) ?? false;
 
+  /// Tells native whether a video is actively playing on the player page, so
+  /// leaving the app can pause playback automatically.
+  Future<void> setPlaybackActive(bool active) =>
+      channel.invokeMethod<void>('setPlaybackActive', {'active': active});
+
   /// Saves the current frame (with subtitles) as PNG into Pictures/Maku.
   /// Returns the saved file info (plus a cache preview for the popup), or null.
   Future<ScreenshotSaved?> takeScreenshot() async {

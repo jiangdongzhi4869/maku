@@ -69,7 +69,9 @@ Each gesture can be disabled in Settings → Gestures.
 
 ### More player features
 - System picture-in-picture with a thin theme-colour progress line at the bottom; closing the PiP
-  window stops playback, saves the exact position and removes the task
+  window (X or swipe-away) stops playback, saves the exact position and removes the task; leaving the
+  app while a video is playing (Home / recents gesture, or dismissing an OEM floating window) pauses
+  playback, and returning keeps it paused until you resume manually
 - Screenshot (top-bar camera button): saves the current frame with subtitles as PNG into
   `Pictures/Maku`, and shows a Reex-style thumbnail card that slides in from the left for about a second
 - mpv stats overlay (general / frame timing / input cache)
