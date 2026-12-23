@@ -136,8 +136,13 @@ class PlayerSettings {
   /// Settings → 插帧 page and the player's 更多 sheet.
   bool interpFullSize = false;
 
-  /// 「显示帧率 / 延时角标」: top-right FPS / latency badge on the player page.
+  /// 「显示帧率 / 延时角标」: FPS / latency chip at the right end of the
+  /// player's bottom bar.
   bool showStatsBadge = true;
+
+  /// Background opacity of the player's «更多» / «播放列表» side panels
+  /// (0.30–1.00, default 0.50). The text stays opaque.
+  double panelOpacity = 0.5;
   final SubtitleSettings sub = SubtitleSettings();
 
   Map<String, Object?> toJson() => {
@@ -158,6 +163,7 @@ class PlayerSettings {
         'interpEnabled': interpEnabled,
         'interpFullSize': interpFullSize,
         'showStatsBadge': showStatsBadge,
+        'panelOpacity': panelOpacity,
       };
 
   void applyJson(Map<String, Object?> j) {
@@ -178,6 +184,9 @@ class PlayerSettings {
     interpEnabled = j['interpEnabled'] as bool? ?? interpEnabled;
     interpFullSize = j['interpFullSize'] as bool? ?? interpFullSize;
     showStatsBadge = j['showStatsBadge'] as bool? ?? showStatsBadge;
+    panelOpacity = ((j['panelOpacity'] as num?)?.toDouble() ?? panelOpacity)
+        .clamp(0.30, 1.0)
+        .toDouble();
   }
 }
 

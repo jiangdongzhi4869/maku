@@ -61,6 +61,8 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   // mpv stats overlay page currently shown: 0 hidden, 1 general, 2 frame
   // timing, 3 cache (input cache).
   int _statsPage = 0;
+  // Open side panel in the player: null, 'playlist' or 'more'.
+  String? _openPanel;
   Timer? _hideTimer;
   String? _osd;
   Timer? _osdTimer;
@@ -543,6 +545,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
             _interpOn = false;
             if (interpWasOn) _p.interpEnabled = false;
             _controlsVisible = false;
+            _openPanel = null;
             _osd = null;
             _shotPreview = null;
             _dragSeeking = false;
@@ -581,8 +584,13 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   }
 
   Widget _popGuard(Widget child) => PopScope<void>(
+        canPop: _openPanel == null,
         onPopInvokedWithResult: (didPop, _) {
-          if (didPop) _stopOnLeave();
+          if (!didPop) {
+            if (_openPanel != null) _closePanel();
+            return;
+          }
+          _stopOnLeave();
         },
         child: child,
       );
@@ -1137,43 +1145,6 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     );
   }
 
-  Future<void> _showPlaylistSheet() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.9),
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  '播放列表（${_playlist.length}）',
-                  style: Theme.of(ctx).textTheme.titleMedium,
-                ),
-              ),
-              for (var i = 0; i < _playlist.length; i++)
-                ListTile(
-                  selected: i == _index,
-                  leading: Icon(i == _index ? Icons.play_arrow : Icons.video_file_outlined),
-                  title: Text(_playlist[i].name, maxLines: 2, overflow: TextOverflow.ellipsis),
-                  subtitle: _playlist[i].durationMs > 0
-                      ? Text(formatDuration(Duration(milliseconds: _playlist[i].durationMs)))
-                      : null,
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    if (i != _index) _playIndex(i);
-                  },
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   /// Keeps native's "playing on the player page" flag in sync so leaving
   /// the app pauses playback (but never while already in PiP).
   void _syncPlaybackActive() {
@@ -1467,15 +1438,29 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   }
 
   Widget _barButton(IconData icon, String tooltip, VoidCallback? onPressed,
-      {bool active = false}) {
+      {bool active = false,
+      double width = 38,
+      double height = 34,
+      double iconSize = 21}) {
     final color = onPressed == null
         ? Colors.white38
         : (active ? Theme.of(context).colorScheme.primary : Colors.white);
     return IconButton(
-      icon: Icon(icon, color: color, size: 24),
+      icon: Icon(icon, color: color, size: iconSize),
       tooltip: tooltip,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 44, height: 36),
+      constraints: BoxConstraints.tightFor(width: width, height: height),
+      style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+      onPressed: onPressed,
+    );
+  }
+
+  Widget _topIconButton(IconData icon, String tooltip, VoidCallback onPressed) {
+    return IconButton(
+      tooltip: tooltip,
+      icon: Icon(icon, color: Colors.white, size: 21),
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 36, height: 36),
       style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
       onPressed: onPressed,
     );
@@ -1491,54 +1476,341 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     _scheduleHide();
   }
 
-  /// Compact bottom row like Reex: previous / play-pause / next on the left,
-  /// rotate on the right. Everything else lives in the top-bar "更多" menu.
-  /// The rotate button is hidden only for portrait videos.
-  Widget _bottomControls() {
-    final showRotate = !_videoPortrait;
-    return Row(
-      children: [
-        const SizedBox(width: 8),
-        _barButton(
-          Icons.skip_previous,
-          '上一个',
-          _index > 0 ? () => _playIndex(_index - 1) : null,
-        ),
-        _barButton(
-          _eof ? Icons.replay : (_paused ? Icons.play_arrow : Icons.pause),
-          _eof ? '重播' : (_paused ? '播放' : '暂停'),
-          _togglePlayPause,
-        ),
-        _barButton(
-          Icons.skip_next,
-          '下一个',
-          _index + 1 < _playlist.length ? () => _playIndex(_index + 1) : null,
-        ),
-        const Spacer(),
-        if (showRotate)
-          _barButton(
-            Icons.screen_rotation,
-            '旋转 180°',
-            _rotateScreen,
-          )
-        else
-          const SizedBox(width: 8),
-      ],
+  /// Top bar: back + title + index on the left, playlist / screenshot / more
+  /// on the right (2.0 compact layout).
+  Widget _buildTopBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 6, 4),
+      child: Row(
+        children: [
+          _topIconButton(Icons.arrow_back, '返回', _leavePlayer),
+          const SizedBox(width: 2),
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    _currentTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+                    ),
+                  ),
+                ),
+                if (_playlist.length > 1) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    '${_index + 1} / ${_playlist.length}',
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 13,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          _topIconButton(Icons.playlist_play, '播放列表', () => _togglePanel('playlist')),
+          _topIconButton(Icons.photo_camera_outlined, '截图', _takeScreenshot),
+          _topIconButton(Icons.more_vert, '更多', () => _togglePanel('more')),
+        ],
+      ),
     );
   }
 
-  /// Floating < > pill above the bottom panel, like Reex: step one frame
-  /// back / forward without opening the "更多" menu.
-  Widget _frameStepButton(IconData icon, String tooltip, String command) {
+  /// Seek row + compact dock: transport on the left, FPS chip + frame step +
+  /// rotate on the right (2.0 layout).
+  Widget _buildBottomArea(double shownPos, double max) {
+    const tab = [FontFeature.tabularFigures()];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 7),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              SizedBox(
+                width: 42,
+                child: Text(
+                  formatDuration(Duration(milliseconds: (shownPos * 1000).round())),
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.86),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: tab,
+                    shadows: const [Shadow(color: Colors.black54, blurRadius: 3)],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: SizedBox(
+                  height: 26,
+                  child: SliderTheme(
+                    data: Theme.of(context).sliderTheme.copyWith(
+                      trackHeight: 4,
+                      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+                      overlayShape: const RoundSliderOverlayShape(overlayRadius: 13),
+                    ),
+                    child: Slider(
+                      value: shownPos.clamp(0.0, max),
+                      max: max,
+                      onChanged: (v) => setState(() {
+                        _dragSeeking = true;
+                        _dragValue = v;
+                      }),
+                      onChangeEnd: (v) {
+                        _dragSeeking = false;
+                        MakuMpv.instance.seek(v);
+                      },
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              SizedBox(
+                width: 42,
+                child: Text(
+                  formatDuration(Duration(milliseconds: (_duration * 1000).round())),
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.64),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: tab,
+                    shadows: const [Shadow(color: Colors.black54, blurRadius: 3)],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          _bottomControls(),
+        ],
+      ),
+    );
+  }
+
+  Widget _bottomControls() {
+    return LayoutBuilder(builder: (context, constraints) {
+      final compact = constraints.maxWidth < 600;
+      final showRotate = !_videoPortrait;
+      final btnW = compact ? 34.0 : 38.0;
+      final btnH = compact ? 32.0 : 34.0;
+      final iconSize = compact ? 20.0 : 22.0;
+      Widget bar(IconData icon, String tip, VoidCallback? onTap) =>
+          _barButton(icon, tip, onTap, width: btnW, height: btnH, iconSize: iconSize);
+      return Row(
+        children: [
+          bar(Icons.skip_previous, '上一个',
+              _index > 0 ? () => _playIndex(_index - 1) : null),
+          bar(
+            _eof ? Icons.replay : (_paused ? Icons.play_arrow : Icons.pause),
+            _eof ? '重播' : (_paused ? '播放' : '暂停'),
+            _togglePlayPause,
+          ),
+          bar(Icons.skip_next, '下一个',
+              _index + 1 < _playlist.length ? () => _playIndex(_index + 1) : null),
+          const Spacer(),
+          if (_p.showStatsBadge && !_inPip) ...[
+            _buildFpsChip(compact: compact),
+            SizedBox(width: compact ? 4 : 6),
+          ],
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  const Color(0xFF272A39).withValues(alpha: 0.64),
+                  const Color(0xFF0E0F16).withValues(alpha: 0.64),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _frameStepButton(Icons.chevron_left, '上一帧', 'frame-back-step',
+                    compact: compact),
+                Container(
+                  width: 1,
+                  height: compact ? 14 : 16,
+                  color: Colors.white.withValues(alpha: 0.08),
+                ),
+                _frameStepButton(Icons.chevron_right, '下一帧', 'frame-step',
+                    compact: compact),
+              ],
+            ),
+          ),
+          if (showRotate) ...[
+            SizedBox(width: compact ? 2 : 4),
+            bar(Icons.screen_rotation, '旋转 180°', _rotateScreen),
+          ],
+        ],
+      );
+    });
+  }
+
+  Widget _frameStepButton(
+    IconData icon,
+    String tooltip,
+    String command, {
+    bool compact = false,
+  }) {
     return IconButton(
       tooltip: tooltip,
-      icon: Icon(icon, color: Colors.white, size: 20),
+      icon: Icon(icon, color: Colors.white, size: compact ? 17 : 19),
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 40, height: 34),
+      constraints: BoxConstraints.tightFor(
+        width: compact ? 28 : 32,
+        height: compact ? 26 : 29,
+      ),
       style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
       onPressed: () => MakuMpv.instance.command([command]),
     );
   }
+
+  /// Live FPS / source FPS / latency chip inside the bottom bar (replaces the
+  /// old top-right badge in 2.0). Hidden in PiP and when the setting is off.
+  Widget _buildFpsChip({required bool compact}) {
+    final s = _stats;
+    final fs = compact ? 10.5 : 11.5;
+    const tab = [FontFeature.tabularFigures()];
+    final Widget child;
+    if (!s.active) {
+      child = Text(
+        s.direct ? (compact ? '直通模式' : '实时帧率：直通模式不可用') : '实时帧率 --',
+        style: TextStyle(fontSize: fs, color: Colors.white70, fontFeatures: tab),
+      );
+    } else {
+      final out = s.outputFps.toStringAsFixed(1);
+      final src = s.sourceFps.toStringAsFixed(1);
+      final lat = s.latencyMs > 0 ? '延时 ${s.latencyMs.round()} ms' : '延时 --';
+      child = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: const Color(0xFF7CE38B),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF7CE38B).withValues(alpha: 0.75),
+                  blurRadius: 4,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            '实时 $out FPS',
+            style: TextStyle(
+              fontSize: fs,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF7CE38B),
+              fontFeatures: tab,
+            ),
+          ),
+          if (!compact) ...[
+            Text(
+              ' · ',
+              style: TextStyle(
+                fontSize: fs,
+                color: Colors.white.withValues(alpha: 0.28),
+                fontFeatures: tab,
+              ),
+            ),
+            Text(
+              '源 $src',
+              style: TextStyle(
+                fontSize: fs,
+                color: Colors.white.withValues(alpha: 0.58),
+                fontFeatures: tab,
+              ),
+            ),
+            Text(
+              ' · ',
+              style: TextStyle(
+                fontSize: fs,
+                color: Colors.white.withValues(alpha: 0.28),
+                fontFeatures: tab,
+              ),
+            ),
+            Text(
+              lat,
+              style: TextStyle(
+                fontSize: fs,
+                color: Colors.white.withValues(alpha: 0.58),
+                fontFeatures: tab,
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+    return Container(
+      height: compact ? 26 : 27,
+      padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 9),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            const Color(0xFF262938).withValues(alpha: 0.64),
+            const Color(0xFF0E0F16).withValues(alpha: 0.64),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.09)),
+      ),
+      child: Center(widthFactor: 1, child: child),
+    );
+  }
+
+  Widget _topScrim() => IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              stops: const [0.0, 0.52, 0.82, 1.0],
+              colors: [
+                const Color(0xFF080A11).withValues(alpha: 0.84),
+                const Color(0xFF080A11).withValues(alpha: 0.52),
+                const Color(0xFF080A11).withValues(alpha: 0.14),
+                const Color(0xFF080A11).withValues(alpha: 0.0),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  Widget _bottomScrim() => IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.bottomCenter,
+              end: Alignment.topCenter,
+              stops: const [0.0, 0.42, 0.76, 1.0],
+              colors: [
+                const Color(0xFF06080E).withValues(alpha: 0.90),
+                const Color(0xFF080A11).withValues(alpha: 0.62),
+                const Color(0xFF080A11).withValues(alpha: 0.24),
+                const Color(0xFF080A11).withValues(alpha: 0.0),
+              ],
+            ),
+          ),
+        ),
+      );
 
   /// Toggles mpv's built-in stats overlay (stats.lua):
   /// page 1 general, page 2 frame timing, page 3 cache info.
@@ -1560,118 +1832,386 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     if (mounted) setState(() => _statsPage = next);
   }
 
-  Future<void> _showMoreSheet() async {
-    final showRotate = !_videoPortrait;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) {
-          final theme = Theme.of(ctx);
-          Widget header(String title) => Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                child: Text(
+  // ---- in-player side panels (更多 / 播放列表) ----
+
+  void _togglePanel(String panel) {
+    _hideTimer?.cancel();
+    setState(() {
+      if (_openPanel == panel) {
+        _openPanel = null;
+      } else {
+        _openPanel = panel;
+        _controlsVisible = true;
+      }
+    });
+    if (_openPanel == null) _scheduleHide();
+  }
+
+  void _closePanel() {
+    if (_openPanel == null) return;
+    setState(() => _openPanel = null);
+    _scheduleHide();
+  }
+
+  void _panelAction(VoidCallback action) {
+    _closePanel();
+    action();
+  }
+
+  double _panelWidth() {
+    final s = MediaQuery.sizeOf(context);
+    if (s.width > s.height) return math.min(390.0, s.width * 0.38);
+    return math.min(360.0, s.width * 0.86);
+  }
+
+  Widget _panelShell({required bool open, required Widget child}) {
+    final alpha = _p.panelOpacity.clamp(0.30, 1.0).toDouble();
+    final width = _panelWidth();
+    return Positioned(
+      top: 0,
+      bottom: 0,
+      right: 0,
+      child: IgnorePointer(
+        ignoring: !open,
+        child: AnimatedSlide(
+          offset: open ? Offset.zero : const Offset(1.08, 0),
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+          child: SizedBox(
+            width: width,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color.fromRGBO(30, 31, 40, alpha),
+                    Color.fromRGBO(18, 19, 26, alpha),
+                  ],
+                ),
+                border: Border(
+                  left: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.42),
+                    blurRadius: 30,
+                    offset: const Offset(-12, 0),
+                  ),
+                ],
+              ),
+              child: Material(
+                color: Colors.transparent,
+                child: child,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _panelScaffold({
+    required String title,
+    String? count,
+    required Widget body,
+  }) {
+    return SafeArea(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 10, 6),
+            child: Row(
+              children: [
+                Text(
                   title,
-                  style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary),
+                  style: const TextStyle(
+                    color: Color(0xFFF4F4F8),
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              );
-          Widget item(IconData icon, String title, VoidCallback onTap, {String? trailing}) =>
-              ListTile(
-                leading: Icon(icon),
-                title: Text(title),
-                trailing: trailing == null ? null : Text(trailing),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  onTap();
-                },
-              );
-          return SafeArea(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.9),
-              child: ListView(
-                shrinkWrap: true,
-                padding: const EdgeInsets.only(bottom: 12),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                    child: Text('更多', style: theme.textTheme.titleMedium),
+                if (count != null) ...[
+                  const SizedBox(width: 10),
+                  Text(
+                    count,
+                    style: const TextStyle(
+                      color: Color(0xA3F4F4F8),
+                      fontSize: 12,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
                   ),
-                  header('字幕与音轨'),
-                  item(Icons.subtitles_outlined, '字幕', () => _showTrackSheet(subtitle: true)),
-                  item(Icons.audiotrack_outlined, '音轨', () => _showTrackSheet(subtitle: false)),
-                  item(Icons.timer_outlined, '延迟调整', _showDelaySheet),
-                  item(
-                    Icons.speed,
-                    '播放倍速',
-                    _showSpeedSheet,
-                    trailing: '${_speed.toStringAsFixed(2)}x',
-                  ),
-                  header('画面'),
-                  item(Icons.aspect_ratio, '画面尺寸', _showScaleSheet),
-                  item(
-                    Icons.flip,
-                    '镜像反转',
-                    _toggleMirror,
-                    trailing: _mirrored ? '开' : '关',
-                  ),
-                  if (showRotate)
-                    item(Icons.screen_rotation, '旋转 180°', _rotateScreen),
-                  header('插帧'),
-                  SwitchListTile(
-                    secondary: const Icon(Icons.slow_motion_video),
-                    title: const Text('插帧 2×'),
-                    subtitle: const Text('开启后 2 倍帧率（ZeroFG）；与设置同步，进入画中画自动关闭'),
-                    value: _interpOn,
-                    onChanged: (v) async {
-                      setSheetState(() {});
-                      await _setInterpolation(v);
-                      if (ctx.mounted) setSheetState(() {});
-                    },
-                  ),
-                  SwitchListTile(
-                    secondary: const Icon(Icons.crop_free),
-                    title: const Text('全尺寸插帧画布'),
-                    subtitle: const Text('默认关闭：半尺寸更稳；全尺寸更清晰但更耗性能（关闭插帧时不生效）'),
-                    value: _p.interpFullSize,
-                    onChanged: (v) async {
-                      setSheetState(() {});
-                      await _setInterpFullSize(v);
-                      if (ctx.mounted) setSheetState(() {});
-                    },
-                  ),
-                  SwitchListTile(
-                    secondary: const Icon(Icons.speed),
-                    title: const Text('显示帧率 / 延时角标'),
-                    subtitle: const Text('右上角显示实时帧率、源帧率与延时；与设置同步'),
-                    value: _p.showStatsBadge,
-                    onChanged: (v) async {
-                      setSheetState(() {});
-                      await _setShowStatsBadge(v);
-                      if (ctx.mounted) setSheetState(() {});
-                    },
-                  ),
-                  header('统计'),
-                item(
-                  Icons.query_stats,
-                  '常规',
-                  () => _toggleStats(1),
-                  trailing: _statsPage == 1 ? '显示中' : null,
-                ),
-                item(
-                  Icons.timelapse,
-                  '帧计时',
-                  () => _toggleStats(2),
-                  trailing: _statsPage == 2 ? '显示中' : null,
-                ),
-                item(
-                  Icons.storage,
-                  '输入缓存',
-                  () => _toggleStats(3),
-                  trailing: _statsPage == 3 ? '显示中' : null,
-                ),
-                header('其他'),
-                item(Icons.picture_in_picture_alt, '画中画', _enterPip),
+                ],
+                const Spacer(),
+                _panelIconButton(Icons.close, '关闭', _closePanel),
               ],
+            ),
+          ),
+          Expanded(child: body),
+        ],
+      ),
+    );
+  }
+
+  Widget _panelIconButton(IconData icon, String tooltip, VoidCallback onPressed) {
+    return IconButton(
+      tooltip: tooltip,
+      icon: Icon(icon, color: const Color(0xFFF4F4F8), size: 21),
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+      style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+      onPressed: onPressed,
+    );
+  }
+
+  Widget _panelSectionLabel(String text) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: Color(0xFFBCC3FA),
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.5,
+        ),
+      ),
+    );
+  }
+
+  Widget _panelDivider() => Container(
+        height: 1,
+        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        color: Colors.white.withValues(alpha: 0.06),
+      );
+
+  Widget _panelRow({
+    required IconData icon,
+    required String title,
+    String? trailing,
+    Widget? trailingWidget,
+    VoidCallback? onTap,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(11),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(11),
+          onTap: onTap,
+          child: SizedBox(
+            height: 42,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                children: [
+                  Icon(icon, size: 20, color: Colors.white.withValues(alpha: 0.76)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Color(0xFFF4F4F8), fontSize: 14),
+                    ),
+                  ),
+                  if (trailing != null)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 140),
+                      child: Text(
+                        trailing,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xA3F4F4F8),
+                          fontSize: 12.5,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ?trailingWidget,
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _panelSwitch({required bool value, required ValueChanged<bool> onChanged}) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onChanged(!value),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        width: 38,
+        height: 22,
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: value ? const Color(0xFFBCC3FA) : Colors.white.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: AnimatedAlign(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+          child: Container(
+            width: 16,
+            height: 16,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: value ? const Color(0xFF1A1D33) : Colors.white,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _selectedTrackLabel(String type) {
+    for (final t in _tracks) {
+      if (t.type == type && t.selected) return t.label;
+    }
+    return '关闭';
+  }
+
+  Widget _panelOpacityRow() {
+    final pct = (_p.panelOpacity * 100).clamp(30, 100).round();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      child: SizedBox(
+        height: 42,
+        child: Row(
+          children: [
+            Icon(Icons.opacity, size: 20, color: Colors.white.withValues(alpha: 0.76)),
+            const SizedBox(width: 12),
+            const Text(
+              '面板透明度',
+              style: TextStyle(color: Color(0xFFF4F4F8), fontSize: 14),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: SliderTheme(
+                data: Theme.of(context).sliderTheme.copyWith(
+                  trackHeight: 3,
+                  activeTrackColor: const Color(0xFFBCC3FA),
+                  inactiveTrackColor: Colors.white.withValues(alpha: 0.22),
+                  thumbColor: const Color(0xFFBCC3FA),
+                  overlayColor: const Color(0xFFBCC3FA).withValues(alpha: 0.16),
+                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                  overlayShape: const RoundSliderOverlayShape(overlayRadius: 13),
+                ),
+                child: Slider(
+                  min: 30,
+                  max: 100,
+                  value: pct.toDouble(),
+                  onChanged: (v) => setState(() => _p.panelOpacity = v / 100.0),
+                  onChangeEnd: (v) => unawaited(MakuStore.instance.saveSettings()),
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 36,
+              child: Text(
+                '$pct%',
+                textAlign: TextAlign.right,
+                style: const TextStyle(
+                  color: Color(0xFFD7DBFF),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPlaylistPanel() {
+    final count = _playlist.isEmpty ? null : '${_index + 1} / ${_playlist.length}';
+    return _panelScaffold(
+      title: '播放列表',
+      count: count,
+      body: ListView.builder(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 14),
+        itemCount: _playlist.length,
+        itemBuilder: (ctx, i) {
+          final active = i == _index;
+          final item = _playlist[i];
+          final dur = item.durationMs > 0
+              ? formatDuration(Duration(milliseconds: item.durationMs))
+              : '';
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 1),
+            child: Material(
+              color: active
+                  ? const Color(0xFFBCC3FA).withValues(alpha: 0.15)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(11),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(11),
+                onTap: () {
+                  _closePanel();
+                  if (i != _index) _playIndex(i);
+                },
+                child: Container(
+                  height: 40,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: active
+                      ? const BoxDecoration(
+                          borderRadius: BorderRadius.all(Radius.circular(11)),
+                          border: Border(
+                            left: BorderSide(color: Color(0xFFBCC3FA), width: 2),
+                          ),
+                        )
+                      : null,
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 22,
+                        child: Text(
+                          '${i + 1}',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: active
+                                ? const Color(0xFFD7DBFF)
+                                : const Color(0xA3F4F4F8),
+                            fontSize: 12,
+                            fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          item.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: active ? Colors.white : const Color(0xD1FFFFFF),
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                      if (dur.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          dur,
+                          style: const TextStyle(
+                            color: Color(0xA3F4F4F8),
+                            fontSize: 11.5,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
           );
@@ -1680,75 +2220,114 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     );
   }
 
-  /// FPS + latency badge like the demo: measured output / source frame rate
-  /// and live real-frame latency. Layer order: above the video picture, below
-  /// the controls (the top bar covers it while controls are shown). Hidden in
-  /// PiP and when the 显示帧率 / 延时角标 switch is off.
-  Widget _buildFpsBadge() {
-    final s = _stats;
-    final Widget child;
-    if (!s.active) {
-      child = Text(
-        s.direct ? '实时帧率：直通模式不可用' : '实时帧率 --',
-        style: const TextStyle(fontSize: 11, color: Colors.white70),
-      );
-    } else {
-      final out = s.outputFps.toStringAsFixed(1);
-      final src = s.sourceFps.toStringAsFixed(1);
-      final lat = s.latencyMs > 0 ? '延时 ${s.latencyMs.round()} ms' : '延时 --';
-      child = Row(
-        mainAxisSize: MainAxisSize.min,
+  Widget _buildMorePanel() {
+    final showRotate = !_videoPortrait;
+    return _panelScaffold(
+      title: '更多',
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 10),
         children: [
-          const Icon(Icons.speed, size: 14, color: Colors.lightGreenAccent),
-          const SizedBox(width: 4),
-          Text(
-            '实时 $out FPS',
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: Colors.white,
-              fontFeatures: [FontFeature.tabularFigures()],
+          _panelSectionLabel('字幕与音轨'),
+          _panelRow(
+            icon: Icons.subtitles_outlined,
+            title: '字幕',
+            trailing: _selectedTrackLabel('sub'),
+            onTap: () => _panelAction(() { unawaited(_showTrackSheet(subtitle: true)); }),
+          ),
+          _panelRow(
+            icon: Icons.audiotrack_outlined,
+            title: '音轨',
+            trailing: _selectedTrackLabel('audio'),
+            onTap: () => _panelAction(() { unawaited(_showTrackSheet(subtitle: false)); }),
+          ),
+          _panelRow(
+            icon: Icons.timer_outlined,
+            title: '延迟调整',
+            trailing:
+                '字幕 ${_subDelay.toStringAsFixed(1)}s · 音轨 ${_audioDelay.toStringAsFixed(1)}s',
+            onTap: () => _panelAction(() { unawaited(_showDelaySheet()); }),
+          ),
+          _panelRow(
+            icon: Icons.speed,
+            title: '播放倍速',
+            trailing: '${_speed.toStringAsFixed(2)}x',
+            onTap: () => _panelAction(() { unawaited(_showSpeedSheet()); }),
+          ),
+          _panelDivider(),
+          _panelSectionLabel('画面'),
+          _panelRow(
+            icon: Icons.aspect_ratio,
+            title: '画面尺寸',
+            trailing: _kScaleLabels[_p.scaleMode] ?? _p.scaleMode,
+            onTap: () => _panelAction(() { unawaited(_showScaleSheet()); }),
+          ),
+          _panelRow(
+            icon: Icons.flip,
+            title: '镜像反转',
+            trailing: _mirrored ? '开' : '关',
+            onTap: () => _panelAction(_toggleMirror),
+          ),
+          if (showRotate)
+            _panelRow(
+              icon: Icons.screen_rotation,
+              title: '旋转 180°',
+              onTap: () => _panelAction(_rotateScreen),
+            ),
+          _panelDivider(),
+          _panelSectionLabel('插帧'),
+          _panelRow(
+            icon: Icons.slow_motion_video,
+            title: '插帧 2×',
+            trailingWidget: _panelSwitch(
+              value: _interpOn,
+              onChanged: (v) => unawaited(_setInterpolation(v)),
             ),
           ),
-          const SizedBox(width: 6),
-          Text(
-            '源 $src',
-            style: const TextStyle(
-              fontSize: 11,
-              color: Colors.white70,
-              fontFeatures: [FontFeature.tabularFigures()],
+          _panelRow(
+            icon: Icons.crop_free,
+            title: '全尺寸插帧画布',
+            trailingWidget: _panelSwitch(
+              value: _p.interpFullSize,
+              onChanged: (v) => unawaited(_setInterpFullSize(v)),
             ),
           ),
-          const SizedBox(width: 6),
-          Text(
-            lat,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: s.latencyMs > 0 ? Colors.lightGreenAccent : Colors.white54,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          _panelRow(
+            icon: Icons.speed,
+            title: '显示帧率 / 延时角标',
+            trailingWidget: _panelSwitch(
+              value: _p.showStatsBadge,
+              onChanged: (v) => unawaited(_setShowStatsBadge(v)),
             ),
           ),
+          _panelDivider(),
+          _panelSectionLabel('统计'),
+          _panelRow(
+            icon: Icons.query_stats,
+            title: '常规',
+            trailing: _statsPage == 1 ? '显示中' : null,
+            onTap: () => _panelAction(() { unawaited(_toggleStats(1)); }),
+          ),
+          _panelRow(
+            icon: Icons.timelapse,
+            title: '帧计时',
+            trailing: _statsPage == 2 ? '显示中' : null,
+            onTap: () => _panelAction(() { unawaited(_toggleStats(2)); }),
+          ),
+          _panelRow(
+            icon: Icons.storage,
+            title: '输入缓存',
+            trailing: _statsPage == 3 ? '显示中' : null,
+            onTap: () => _panelAction(() { unawaited(_toggleStats(3)); }),
+          ),
+          _panelDivider(),
+          _panelSectionLabel('其他'),
+          _panelRow(
+            icon: Icons.picture_in_picture_alt,
+            title: '画中画',
+            onTap: () => _panelAction(() { unawaited(_enterPip()); }),
+          ),
+          _panelOpacityRow(),
         ],
-      );
-    }
-    return Positioned(
-      top: 0,
-      right: 0,
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.only(top: 8, right: 12),
-          child: IgnorePointer(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: child,
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -1864,8 +2443,6 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
               child: const SizedBox.expand(),
             ),
           ),
-          // Above the video picture, below the loading/OSD/controls layers.
-          if (_error == null && !_inPip && _p.showStatsBadge) _buildFpsBadge(),
           if (!_fileLoaded && _error == null)
             const Center(child: CircularProgressIndicator()),
           if (_error != null)
@@ -1905,48 +2482,26 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
               left: 0,
               right: 0,
               top: 0,
+              height: 84,
+              child: _topScrim(),
+            ),
+          if (_controlsVisible)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
               child: SafeArea(
                 bottom: false,
-                child: Row(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.arrow_back, color: Colors.white),
-                      onPressed: _leavePlayer,
-                    ),
-                    Expanded(
-                      child: Text(
-                        _currentTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Colors.white, fontSize: 16),
-                      ),
-                    ),
-                    if (_playlist.length > 1)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: Text(
-                          '${_index + 1}/${_playlist.length}',
-                          style: const TextStyle(color: Colors.white70, fontSize: 14),
-                        ),
-                      ),
-                    IconButton(
-                      tooltip: '播放列表',
-                      icon: const Icon(Icons.playlist_play, color: Colors.white),
-                      onPressed: _showPlaylistSheet,
-                    ),
-                    IconButton(
-                      tooltip: '截图',
-                      icon: const Icon(Icons.photo_camera_outlined, color: Colors.white),
-                      onPressed: _takeScreenshot,
-                    ),
-                    IconButton(
-                      tooltip: '更多',
-                      icon: const Icon(Icons.more_vert, color: Colors.white),
-                      onPressed: _showMoreSheet,
-                    ),
-                  ],
-                ),
+                child: _buildTopBar(),
               ),
+            ),
+          if (_controlsVisible)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 116,
+              child: _bottomScrim(),
             ),
           if (_controlsVisible)
             Positioned(
@@ -1955,84 +2510,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
               bottom: 0,
               child: SafeArea(
                 top: false,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 12, bottom: 8),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.45),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _frameStepButton(Icons.chevron_left, '上一帧', 'frame-back-step'),
-                              _frameStepButton(Icons.chevron_right, '下一帧', 'frame-step'),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    Container(
-                      color: Colors.black.withValues(alpha: 0.45),
-                      padding: const EdgeInsets.only(left: 8, right: 8),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            children: [
-                              const SizedBox(width: 12),
-                              Text(
-                                formatDuration(Duration(milliseconds: (shownPos * 1000).round())),
-                                style: const TextStyle(color: Colors.white, fontSize: 13),
-                              ),
-                              Expanded(
-                                // Compact seek row: 34dp instead of the default 48dp.
-                                child: SizedBox(
-                                  height: 34,
-                                  child: SliderTheme(
-                                    data: Theme.of(context).sliderTheme.copyWith(
-                                      trackHeight: 4,
-                                      thumbShape: const RoundSliderThumbShape(
-                                        enabledThumbRadius: 8,
-                                      ),
-                                      overlayShape: const RoundSliderOverlayShape(
-                                        overlayRadius: 16,
-                                      ),
-                                    ),
-                                    child: Slider(
-                                      value: shownPos.clamp(0.0, max),
-                                      max: max,
-                                      onChanged: (v) => setState(() {
-                                        _dragSeeking = true;
-                                        _dragValue = v;
-                                      }),
-                                      onChangeEnd: (v) {
-                                        _dragSeeking = false;
-                                        MakuMpv.instance.seek(v);
-                                      },
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                formatDuration(Duration(milliseconds: (_duration * 1000).round())),
-                                style: const TextStyle(color: Colors.white, fontSize: 13),
-                              ),
-                              const SizedBox(width: 12),
-                            ],
-                          ),
-                          _bottomControls(),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+                child: _buildBottomArea(shownPos, max),
               ),
             ),
           if (_shotPreview != null && !_inPip)
@@ -2065,6 +2543,28 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                 ),
               ),
             ),
+          Positioned.fill(
+            child: IgnorePointer(
+              ignoring: _openPanel == null,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _closePanel,
+                child: AnimatedOpacity(
+                  opacity: _openPanel == null ? 0 : 1,
+                  duration: const Duration(milliseconds: 220),
+                  child: ColoredBox(color: Colors.black.withValues(alpha: 0.32)),
+                ),
+              ),
+            ),
+          ),
+          _panelShell(
+            open: _openPanel == 'playlist',
+            child: _buildPlaylistPanel(),
+          ),
+          _panelShell(
+            open: _openPanel == 'more',
+            child: _buildMorePanel(),
+          ),
         ],
       ),
     ));

@@ -34,8 +34,8 @@ latency badge, and an independent subtitle layer while interpolating).
   and Settings → 插帧 (「启用插帧 2×」) are synchronized and saved automatically. The render domain
   follows the video resolution (long side clamped to 1280–1920, even); the default half-size work
   canvas can be switched to full-size in 更多 or Settings → 插帧 (full-size only takes effect while
-  interpolation is on; with it off playback stays on the zero-copy path). A top-right badge shows measured
-  live FPS / source FPS / latency (toggle 「显示帧率 / 延时角标」 in Settings → 插帧 or 更多).
+  interpolation is on; with it off playback stays on the zero-copy path). The bottom bar shows measured
+  live FPS / source FPS / latency in a chip on its right side (toggle 「显示帧率 / 延时角标」 in Settings → 插帧 or 更多).
   Entering picture-in-picture turns interpolation off and the switch stays off after leaving PiP
 - Independent subtitle layer (libass, same libmpv symbols): embedded MKV ASS/SSA tracks and
   external subtitle files (ASS/SSA, SRT converted to ASS) are drawn in Vulkan separately from the
@@ -68,6 +68,10 @@ Each gesture can be disabled in Settings → Gestures.
 - Audio / subtitle track selection and ±delay adjustment
 
 ### More player features
+- 2.0 player layout: compact top bar with title / index, top & bottom gradient scrims, a single bottom
+  dock (transport on the left; live FPS / source FPS / latency chip, frame-step and rotate on the
+  right), and right-side translucent 更多 / 播放列表 panels in landscape sharing a panel-opacity
+  setting (default 50%, range 30%–100%)
 - System picture-in-picture with a thin theme-colour progress line at the bottom; closing the PiP
   window (X or swipe-away) stops playback, saves the exact position and removes the task; leaving the
   app while a video is playing (Home / recents gesture, or dismissing an OEM floating window) pauses
