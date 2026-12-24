@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -232,6 +233,7 @@ class HistoryEntry {
     this.userAgent = '',
     this.referrer = '',
     this.duration = 0,
+    this.thumbnailPath = '',
   });
 
   double position;
@@ -258,6 +260,9 @@ class HistoryEntry {
   String referrer;
   double duration;
 
+  /// Small cached JPEG captured from network playback for the history card.
+  String thumbnailPath;
+
   bool get isNetwork => kind.isNotEmpty;
 
   Map<String, Object?> toJson() => {
@@ -280,6 +285,7 @@ class HistoryEntry {
           'userAgent': userAgent,
           'referrer': referrer,
           'duration': duration,
+          if (thumbnailPath.isNotEmpty) 'thumbnailPath': thumbnailPath,
         },
       };
 
@@ -302,6 +308,7 @@ class HistoryEntry {
         userAgent: j['userAgent'] as String? ?? '',
         referrer: j['referrer'] as String? ?? '',
         duration: (j['duration'] as num?)?.toDouble() ?? 0,
+        thumbnailPath: j['thumbnailPath'] as String? ?? '',
       );
 }
 
@@ -536,6 +543,9 @@ class MakuStore {
 
   Future<void> clearHistory() async {
     history.clear();
+    for (final e in networkHistory.values) {
+      _deleteThumbnail(e);
+    }
     networkHistory.clear();
     await _persistHistory();
     await _persistNetworkHistory();
@@ -543,6 +553,10 @@ class MakuStore {
 
   Future<void> saveNetworkHistory(String key, HistoryEntry entry) async {
     entry.updatedAt = DateTime.now().millisecondsSinceEpoch;
+    final old = networkHistory[key];
+    if (entry.thumbnailPath.isEmpty && old != null) {
+      entry.thumbnailPath = old.thumbnailPath;
+    }
     networkHistory[key] = entry;
     if (networkHistory.length > 100) {
       final ordered = networkHistory.entries.toList()
@@ -555,17 +569,34 @@ class MakuStore {
   }
 
   Future<void> removeNetworkHistory(String key) async {
-    networkHistory.remove(key);
+    _deleteThumbnail(networkHistory.remove(key));
+    await _persistNetworkHistory();
+  }
+
+  Future<void> setNetworkHistoryThumbnail(String key, String path) async {
+    final entry = networkHistory[key];
+    if (entry == null) return;
+    entry.thumbnailPath = path;
     await _persistNetworkHistory();
   }
 
   /// Drops saved-source history whose NetworkSource was deleted or changed
   /// protocol, so every displayed network record can still be resolved.
   Future<void> removeNetworkHistoryForSource(String sourceId) async {
-    final before = networkHistory.length;
-    networkHistory.removeWhere((_, e) =>
-        _isSourceBackedKind(e.kind) && e.sourceId == sourceId);
-    if (networkHistory.length != before) await _persistNetworkHistory();
+    final removed = <HistoryEntry>[];
+    networkHistory.removeWhere((_, e) {
+      if (_isSourceBackedKind(e.kind) && e.sourceId == sourceId) {
+        removed.add(e);
+        return true;
+      }
+      return false;
+    });
+    if (removed.isNotEmpty) {
+      for (final e in removed) {
+        _deleteThumbnail(e);
+      }
+      await _persistNetworkHistory();
+    }
   }
 
   Future<void> pruneNetworkHistory() => _pruneNetworkHistory();
@@ -574,12 +605,29 @@ class MakuStore {
       kind == 'webdav' || kind == 'ftp' || kind == 'smb';
 
   Future<void> _pruneNetworkHistory() async {
-    final before = networkHistory.length;
+    final removed = <HistoryEntry>[];
     networkHistory.removeWhere((_, e) {
       if (!_isSourceBackedKind(e.kind)) return false;
-      return !networkSources.any((s) => s.id == e.sourceId && s.type == e.kind);
+      final stale =
+          !networkSources.any((s) => s.id == e.sourceId && s.type == e.kind);
+      if (stale) removed.add(e);
+      return stale;
     });
-    if (networkHistory.length != before) await _persistNetworkHistory();
+    if (removed.isNotEmpty) {
+      for (final e in removed) {
+        _deleteThumbnail(e);
+      }
+      await _persistNetworkHistory();
+    }
+  }
+
+  static void _deleteThumbnail(HistoryEntry? entry) {
+    final path = entry?.thumbnailPath ?? '';
+    if (path.isEmpty) return;
+    try {
+      final f = File(path);
+      if (f.existsSync()) f.deleteSync();
+    } catch (_) {}
   }
 
   Future<void> _persistHistory() async {

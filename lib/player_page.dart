@@ -76,6 +76,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   String? _shotPreview;
   Timer? _shotTimer;
   int _shotSeq = 0;
+  Timer? _historyThumbTimer;
 
   // Gesture state.
   bool _dragSeeking = false;
@@ -558,6 +559,13 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
         _scheduleHide();
         _restoreState();
         _syncPlaybackActive();
+        if (_isNetworkItem) {
+          _historyThumbTimer?.cancel();
+          _historyThumbTimer = Timer(
+            const Duration(milliseconds: 1500),
+            () => unawaited(_captureNetworkThumbnail()),
+          );
+        }
       case 'endFile':
         final args = call.arguments as Map<Object?, Object?>?;
         final reason = args?['reason'] as int? ?? 0;
@@ -661,6 +669,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     _hideTimer?.cancel();
     _osdTimer?.cancel();
     _shotTimer?.cancel();
+    _historyThumbTimer?.cancel();
     _shotAnim.dispose();
     unawaited(MakuMpv.instance.setPlaybackActive(false).catchError((_) {}));
     MakuMpv.channel.setMethodCallHandler(null);
@@ -793,6 +802,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     _osdTimer?.cancel();
     _skipFailedTimer?.cancel();
     _subSyncTimer?.cancel();
+    _historyThumbTimer?.cancel();
     _lastSubSourceKey = null;
     final statsWasOn = _statsPage != 0;
     setState(() {
@@ -875,6 +885,23 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   }
 
   bool get _isNetworkItem => _networkKindOf(_current).isNotEmpty;
+
+  /// Captures one small frame into a persistent JPEG the first time a network
+  /// video plays, so its unified history card shows a real thumbnail.
+  Future<void> _captureNetworkThumbnail() async {
+    if (!mounted || !_fileLoaded) return;
+    final key = _networkHistoryKeyOf(_current);
+    if (key == null) return;
+    final existing = MakuStore.instance.networkHistory[key]?.thumbnailPath ?? '';
+    if (existing.isNotEmpty && File(existing).existsSync()) return;
+    _saveState();
+    try {
+      final path = await MakuMpv.instance.saveHistoryThumbnail(key);
+      if (path == null || path.isEmpty) return;
+      if (!mounted || _networkHistoryKeyOf(_current) != key) return;
+      await MakuStore.instance.setNetworkHistoryThumbnail(key, path);
+    } catch (_) {}
+  }
 
   void _saveState() {
     if (!_fileLoaded) return;

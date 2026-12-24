@@ -495,6 +495,11 @@ class MakuMpv {
   /// cover while the surface is recreated (e.g. subtitle picker round-trip).
   Future<String?> captureCover() => channel.invokeMethod<String>('captureCover');
 
+  /// Captures the current video frame (without subtitles) into a persistent
+  /// small JPEG keyed by [key] for a network playback history entry.
+  Future<String?> saveHistoryThumbnail(String key) => channel
+      .invokeMethod<String>('saveHistoryThumbnail', {'key': key});
+
   Future<List<VideoItem>> listVideos({bool includeNoMedia = false}) async {
     final raw = await channel.invokeMethod<List<Object?>>('listVideos', {
       'includeNoMedia': includeNoMedia,

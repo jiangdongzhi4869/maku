@@ -17,7 +17,8 @@ void main() {
       ..url = ''
       ..userAgent = 'UA'
       ..referrer = 'https://example.com/'
-      ..duration = 600;
+      ..duration = 600
+      ..thumbnailPath = '/data/user/0/pkg/files/history_thumbs/a.jpg';
 
     final restored = HistoryEntry.fromJson(entry.toJson());
     expect(restored.isNetwork, isTrue);
@@ -29,6 +30,7 @@ void main() {
     expect(restored.userAgent, 'UA');
     expect(restored.referrer, 'https://example.com/');
     expect(restored.duration, 600);
+    expect(restored.thumbnailPath, '/data/user/0/pkg/files/history_thumbs/a.jpg');
     expect(restored.position, 42.5);
     expect(restored.volume, 80);
     expect(restored.speed, 1.25);
@@ -51,6 +53,7 @@ void main() {
     expect(restored.isNetwork, isFalse);
     expect(restored.title, isEmpty);
     expect(restored.duration, 0);
+    expect(restored.thumbnailPath, isEmpty);
     expect(restored.position, 10);
     expect(restored.updatedAt, 99);
   });

@@ -19,7 +19,7 @@ latency badge, and an independent subtitle layer while interpolating).
 ### Library
 - Local video library from MediaStore: list view, grid view and folder view (2×2 folder covers)
 - Search, sorting (name, recently played, duration, size), favorites and a "favorites only" filter
-- Unified 播放历史 (playback history) row on the home page mixing local videos with network playbacks (direct link / IPTV / WebDAV / FTP / SMB) by time; tap to resume or replay, long-press to remove; VOD shows watched / total time while live streams only record recent watches (WebDAV / FTP / SMB resolve playback URLs from the saved network source and relative path, keeping credentials out of history)
+- Unified 播放历史 (playback history) row on the home page mixing local videos with network playbacks (direct link / IPTV / WebDAV / FTP / SMB) by time; tap to resume or replay, long-press to remove; VOD shows watched / total time while live streams only record recent watches; network entries capture a frame as a thumbnail on first playback, falling back to a type icon if capture fails (WebDAV / FTP / SMB resolve playback URLs from the saved network source and relative path, keeping credentials out of history)
 - Video thumbnails with selectable strategy: first frame / frame at a position / hybrid (smart), plus
   the thumbnail position (0–100 %)
 - Long-press a video to see its full file name, details and delete it

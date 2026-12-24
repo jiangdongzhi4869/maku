@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'format.dart';
@@ -1347,6 +1349,8 @@ class _HomePageState extends State<HomePage> {
     final rightText = total > 0
         ? '${(frac * 100).round()}%'
         : (entry.kind == 'iptv' ? '直播' : '');
+    final thumb = entry.thumbnailPath;
+    final hasThumb = thumb.isNotEmpty && File(thumb).existsSync();
     return SizedBox(
       width: 100,
       child: GestureDetector(
@@ -1381,16 +1385,32 @@ class _HomePageState extends State<HomePage> {
                         size: 22,
                       ),
                     ),
+                    if (hasThumb)
+                      Positioned.fill(
+                        child: Image.file(
+                          File(thumb),
+                          fit: BoxFit.cover,
+                          gaplessPlayback: true,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        ),
+                      ),
                     Positioned(
-                      left: 7,
-                      top: 6,
-                      child: Text(
-                        kindLabel,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.9),
-                          fontSize: 8.5,
-                          fontWeight: FontWeight.w700,
-                          height: 1.1,
+                      left: 6,
+                      top: 5,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.5),
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Text(
+                          kindLabel,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 8,
+                            fontWeight: FontWeight.w700,
+                            height: 1.0,
+                          ),
                         ),
                       ),
                     ),

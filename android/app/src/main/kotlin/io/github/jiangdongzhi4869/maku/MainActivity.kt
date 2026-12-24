@@ -388,6 +388,10 @@ class MainActivity : FlutterActivity() {
                     Screenshots.deleteAsync(applicationContext, specs, result)
                 }
                 "captureCover" -> captureCover(result)
+                "saveHistoryThumbnail" -> saveHistoryThumbnail(
+                    call.argument<String>("key") ?: "",
+                    result,
+                )
                 "storageGet" -> {
                     val key = call.argument<String>("key") ?: ""
                     val raw = prefs.getString(key, null)
@@ -1302,6 +1306,73 @@ class MainActivity : FlutterActivity() {
                 }
             } catch (_: Throwable) {
                 runCatching { out.delete() }
+                mainHandler.post { result.success(null) }
+            } finally {
+                bitmap?.let { if (!it.isRecycled) runCatching { it.recycle() } }
+            }
+        }
+    }
+
+    /**
+     * Captures the current video frame (without subtitles) into a persistent
+     * small JPEG under filesDir/history_thumbs so network playback history can
+     * show a real thumbnail. Returns the absolute path, or null on failure.
+     */
+    private fun saveHistoryThumbnail(key: String, result: MethodChannel.Result) {
+        val engine = mpvEngine
+        if (engine == null || key.isEmpty()) {
+            result.success(null)
+            return
+        }
+        val dir = File(filesDir, "history_thumbs").apply { mkdirs() }
+        val digest = java.security.MessageDigest.getInstance("SHA-1")
+            .digest(key.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val out = File(dir, "$digest.jpg")
+        val tmp = File(dir, "$digest.tmp")
+        screenshotExecutor.execute {
+            var bitmap: Bitmap? = null
+            try {
+                val bmp = engine.captureRawScreenshot("video")
+                bitmap = bmp
+                if (bmp == null) {
+                    mainHandler.post { result.success(null) }
+                    return@execute
+                }
+                val longest = maxOf(bmp.width, bmp.height)
+                val scaled = if (longest > 480) {
+                    val s = 480f / longest
+                    Bitmap.createScaledBitmap(
+                        bmp,
+                        (bmp.width * s).roundToInt().coerceAtLeast(1),
+                        (bmp.height * s).roundToInt().coerceAtLeast(1),
+                        true,
+                    )
+                } else {
+                    bmp
+                }
+                val ok = try {
+                    tmp.outputStream().use { o ->
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 82, o)
+                    }
+                } catch (_: Exception) {
+                    false
+                }
+                if (scaled !== bmp) scaled.recycle()
+                if (ok && tmp.length() > 0) {
+                    runCatching { if (out.exists()) out.delete() }
+                    if (tmp.renameTo(out)) {
+                        mainHandler.post { result.success(out.absolutePath) }
+                    } else {
+                        runCatching { tmp.delete() }
+                        mainHandler.post { result.success(null) }
+                    }
+                } else {
+                    runCatching { tmp.delete() }
+                    mainHandler.post { result.success(null) }
+                }
+            } catch (_: Throwable) {
+                runCatching { tmp.delete() }
                 mainHandler.post { result.success(null) }
             } finally {
                 bitmap?.let { if (!it.isRecycled) runCatching { it.recycle() } }
