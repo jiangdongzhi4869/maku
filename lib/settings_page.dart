@@ -1392,14 +1392,6 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       children: [
-        ListTile(
-          title: const Text('隐私与权限'),
-          subtitle: const Text('隐私政策、权限说明与数据存储'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const _PermissionsPage()),
-          ),
-        ),
         const ListTile(
           title: Text('Maku'),
           subtitle: Text('版本 $_kAppVersion · 基于 Flutter + libmpv（mpv / FFmpeg / libplacebo）'),
