@@ -63,7 +63,7 @@ enum _SettingsGroup {
   player('播放器', '控件自动隐藏、解码方式、快速定位'),
   gesture('手势', '双击、长按、滑动'),
   subtitle('字幕', '自动加载字幕、字体、字号与描边样式'),
-  interp('插帧', '启用插帧 2×、超分辨率、全尺寸画布、帧率角标'),
+  interp('插帧与超分', '启用插帧 2×、超分辨率、全尺寸画布、帧率角标'),
   about('关于 Maku', '版本信息、MiSans 字体许可');
 
   const _SettingsGroup(this.title, this.summary);
@@ -464,7 +464,7 @@ class SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver 
             if (showBanner) _buildBanner(context, missing),
             _sectionLabel(context, '外观', '实时生效'),
             _appearanceCard(context),
-            _sectionLabel(context, '播放', '播放器、手势、字幕与插帧'),
+            _sectionLabel(context, '播放', '播放器、手势、字幕与插帧/超分'),
             _card(context, [
               _row(context,
                   icon: Icons.tune,
@@ -483,7 +483,7 @@ class SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver 
                   onTap: () => _openGroup(_SettingsGroup.subtitle)),
               _row(context,
                   icon: Icons.auto_awesome_motion_outlined,
-                  title: '插帧',
+                  title: '插帧与超分',
                   subtitle: '启用插帧 2×、超分辨率、全尺寸画布、帧率角标',
                   onTap: () => _openGroup(_SettingsGroup.interp)),
             ]),
@@ -1337,7 +1337,7 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
         SwitchListTile(
           title: const Text('启用插帧 2×'),
           subtitle: const Text(
-            '开启后播放视频默认使用 ZeroFG 插帧（帧率翻倍）；与播放页右上角「更多」→「插帧」里的「插帧 2×」开关同步',
+            '开启后播放视频默认使用 ZeroFG 插帧（帧率翻倍）；与播放页右上角「更多」→「插帧与超分」里的「插帧 2×」开关同步',
           ),
           value: _p.interpEnabled,
           onChanged: (v) => _update(() {
@@ -1348,7 +1348,7 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
         SwitchListTile(
           title: const Text('超分辨率（Anime4K）'),
           subtitle: const Text(
-            '内置 Anime4K v4.0.1 轻量着色器链（适合动画）；与插帧 2× 互斥，开启时会自动关闭插帧并改用拷贝解码，GPU 负载较高；与播放页「更多」→「插帧」同步',
+            '内置 Anime4K v4.0.1 轻量着色器链（适合动画）；与插帧 2× 互斥，开启时会自动关闭插帧并改用拷贝解码，GPU 负载较高；与播放页「更多」→「插帧与超分」同步',
           ),
           value: _p.superResolution,
           onChanged: (v) => _update(() {
@@ -1367,7 +1367,7 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
         SwitchListTile(
           title: const Text('显示帧率 / 延时角标'),
           subtitle: const Text(
-            '默认关闭；播放页底栏右侧显示实时帧率 / 源帧率 / 延时（与播放页「更多」→「插帧」里的同名开关同步）',
+            '默认关闭；播放页底栏右侧显示实时帧率 / 源帧率 / 延时（与播放页「更多」→「插帧与超分」里的同名开关同步）',
           ),
           value: _p.showStatsBadge,
           onChanged: (v) => _update(() => _p.showStatsBadge = v),
@@ -1375,7 +1375,7 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
         const Padding(
           padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: Text(
-            '插帧 2× / 超分辨率也可以在播放页「更多」→「插帧」里开关；两处状态同步并自动保存。\n\n'
+            '插帧 2× / 超分辨率也可以在播放页「更多」→「插帧与超分」里开关；两处状态同步并自动保存。\n\n'
             '超分辨率（Anime4K）与插帧 2× 互斥，开启其中一个会自动关闭另一个；进入画中画时两者都会自动关闭，退出后保持关闭。\n\n'
             '超分辨率使用内置 Anime4K v4.0.1 GLSL 着色器（MIT 许可），偏动漫向、GPU 负载较高；开启时本次播放临时使用 MediaCodec 拷贝模式（不覆盖你的解码方式设置）。\n\n'
             '插帧开启时，MKV 内嵌 ASS/SSA 字幕和手动导入的外挂字幕（ASS/SSA/SRT）由独立字幕层绘制、不参与插帧；其他字幕（内嵌图形字幕、网络流字幕等）仍由 mpv 烧录进画面，可能有轻微闪烁。\n\n'

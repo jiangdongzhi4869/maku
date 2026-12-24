@@ -31,19 +31,19 @@ latency badge, and an independent subtitle layer while interpolating).
 - Native Vulkan output pipeline (`android/app/src/main/cpp`, libmakuplayer.so): mpv renders into
   an ImageReader surface, a native Vulkan renderer presents to a Flutter `Texture`, so rotation and
   PiP never recreate the renderer
-- **Frame interpolation 2× (ZeroFG, supported)**: off by default; the 「插帧 2×」 switch in player 更多 → 插帧
-  and Settings → 插帧 (「启用插帧 2×」) are synchronized and saved automatically. The render domain
+- **Frame interpolation 2× (ZeroFG, supported)**: off by default; the 「插帧 2×」 switch in player 更多 → 插帧与超分
+  and Settings → 插帧与超分 (「启用插帧 2×」) are synchronized and saved automatically. The render domain
   follows the video resolution (long side clamped to 1280–1920, even); the default half-size work
-  canvas can be switched to full-size in 更多 or Settings → 插帧 (full-size only takes effect while
+  canvas can be switched to full-size in 更多 or Settings → 插帧与超分 (full-size only takes effect while
   interpolation is on; with it off playback stays on the zero-copy path). The bottom bar shows measured
-  live FPS / source FPS / latency in a chip on its right side (toggle 「显示帧率 / 延时角标」 in Settings → 插帧 or 更多; off by default).
+  live FPS / source FPS / latency in a chip on its right side (toggle 「显示帧率 / 延时角标」 in Settings → 插帧与超分 or 更多; off by default).
   Entering picture-in-picture turns interpolation off and the switch stays off after leaving PiP
 - **Super-resolution (built-in Anime4K)**: off by default; bundled Anime4K v4.0.1 GLSL fast chain
   (Clamp_Highlights, Restore_CNN_M, Upscale_CNN_x2_M, AutoDownscalePre_x2/x4, Upscale_CNN_x2_S)
   loaded through mpv `glsl-shaders`, tuned for anime and heavy on the GPU. Mutually exclusive with
   2× frame interpolation (turning one on turns the other off), also disabled in picture-in-picture;
   while on, playback temporarily uses MediaCodec copy decoding without changing the saved decoder
-  setting. Shared between Settings → 插帧 and player 更多 → 插帧
+  setting. Shared between Settings → 插帧与超分 and player 更多 → 插帧与超分
 - Independent subtitle layer (libass, same libmpv symbols): embedded MKV ASS/SSA tracks and
   external subtitle files (ASS/SSA, SRT converted to ASS) are drawn in Vulkan separately from the
   interpolated frames; other subtitles (embedded bitmap/SRT, network streams) stay burned in by mpv
@@ -112,8 +112,8 @@ Each gesture can be disabled in Settings → Gestures.
 ### Settings
 - Theme button on the right side of the Settings top bar cycles 跟随系统 (follow system) → 浅色
   (soft off-white light theme, not pure white) → 深色 (original dark theme); saved automatically
-- Groups: Library, Playback history, Screenshots, Player, Gestures, Subtitles, Frame interpolation
-  (插帧: enable 2× interpolation, full-size interpolation canvas), About
+- Groups: Library, Playback history, Screenshots, Player, Gestures, Subtitles, Frame interpolation & super-resolution
+  (插帧与超分: enable 2× interpolation, super-resolution, full-size interpolation canvas), About
 - About → Privacy & permissions page, plus the MiSans license
 - Permission reminder banner at the top of Settings ("N features off") when a manual permission is
   missing (media reading, picture-in-picture, all-files access, local network). Tapping the

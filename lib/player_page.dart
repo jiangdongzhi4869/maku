@@ -95,7 +95,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   // button for portrait videos).
   bool _mirrored = false;
   // Frame interpolation state: persisted master switch (shared with
-  // Settings → 插帧), live renderer stats for the FPS/latency badge, and
+  // Settings → 插帧与超分), live renderer stats for the FPS/latency badge, and
   // independent subtitle layer sync bookkeeping.
   bool _interpOn = false;
   PlayerStats _stats = const PlayerStats();
@@ -265,7 +265,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     try {
       await _ensureTexture();
       // Interpolation and the full-size canvas are persisted settings shared
-      // with Settings → 插帧 (and the 更多 sheet).
+      // with Settings → 插帧与超分 (and the 更多 sheet).
       await MakuMpv.instance.setInterpolationFullSize(_p.interpFullSize);
       final interpOk = await MakuMpv.instance.setInterpolation(_interpOn);
       if (_interpOn && !interpOk) {
@@ -2561,7 +2561,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
               onTap: () => _panelAction(_rotateScreen),
             ),
           _panelDivider(),
-          _panelSectionLabel('插帧'),
+          _panelSectionLabel('插帧与超分'),
           _panelRow(
             icon: Icons.slow_motion_video,
             title: '插帧 2×',
