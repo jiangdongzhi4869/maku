@@ -1,3 +1,6 @@
+> **⏸ Updates paused**: This project is paused for now. The existing code and documentation
+> remain available; whether updates resume will be announced later.
+
 # Maku
 
 **English** | [简体中文](README.zh-CN.md)
@@ -7,10 +10,12 @@ the [libmpv](https://github.com/midasvo/libmpv-android) Android library. Maku is
 inspired by [Reex](https://gitee.com/lntls/reex) 1.8.9. Requires **Android 15 (API 35) or later**.
 It includes native Vulkan **2× frame interpolation** powered by
 [ZeroFG](https://github.com/ZeroFGLabs/ZeroFG) (half-size / full-size work canvas, live FPS and
-latency badge, and an independent subtitle layer while interpolating).
+latency badge, and an independent subtitle layer while interpolating), plus a built-in
+super-resolution shader chain based on [Anime4K](https://github.com/bloc97/Anime4K) v4.0.1
+(MIT License — thanks to the Anime4K project and its contributors).
 
-> **Status**: version 2.0.0 (2.0 development in progress; the major player page layout overhaul is
-> already implemented).  
+> **Status**: version 2.0.0 (updates paused; the major player page layout overhaul and
+> super-resolution are implemented).  
 > This repository is source-only. No compiled APK / binary release is provided.  
 > Clone it and build it yourself.
 

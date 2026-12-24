@@ -1,3 +1,5 @@
+> **⏸ 暂停更新**：本项目已暂停更新，现有代码与文档继续保留；后续是否恢复更新另行说明。
+
 # Maku（幕）
 
 [English](README.md) | **简体中文**
@@ -6,9 +8,10 @@
 [libmpv](https://github.com/midasvo/libmpv-android) 安卓库）。Maku 是参考
 [Reex](https://gitee.com/lntls/reex) 1.8.9 用 Flutter 重写的播放器。仅支持 **Android 15（API 35）及以上**。
 内置基于 [ZeroFG](https://github.com/ZeroFGLabs/ZeroFG) 的原生 Vulkan **2× 插帧**支持（半尺寸 / 全尺寸工作画布、
-实时帧率与延时角标、插帧时独立字幕层）。
+实时帧率与延时角标、插帧时独立字幕层），以及基于 [Anime4K](https://github.com/bloc97/Anime4K) v4.0.1
+（MIT 许可）的内置超分辨率着色器链（感谢 Anime4K 项目及其贡献者）。
 
-> **状态**：版本 2.0.0（2.0 开发推进中，播放器页面布局大改已落地）。  
+> **状态**：版本 2.0.0（已暂停更新，播放器页面布局大改与超分辨率已落地）。  
 > 本仓库只开源代码，**不提供成品安装包**；想用请自行克隆后编译。
 
 ## 功能
