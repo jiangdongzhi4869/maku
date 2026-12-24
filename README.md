@@ -172,7 +172,6 @@ Release builds are currently signed with the Android debug keystore
 release keystore before distributing a build.
 
 ## Known limitations & roadmap
-- Further 2.0 UI polish (typography and settings-page layout) is planned
 - Frame interpolation (ZeroFG) works with embedded MKV ASS/SSA and external ASS/SSA/SRT subtitles
   through the independent layer; other subtitles (embedded SRT/PGS, network streams) are still
   burned in by mpv and may flicker slightly with interpolation on. Subtitle style settings do not
@@ -183,14 +182,15 @@ release keystore before distributing a build.
 ## 2.0 roadmap (in progress)
 - [x] Major player page layout overhaul (compact top bar, one-piece bottom dock, inline expanding
   更多 rows, 开 / 关 toggles, shared 30%–100% panel opacity)
-- [x] Light / dark / follow-system theme switch with a soft off-white light theme
-- [ ] Redesigned theme and typography/layout (further polish)
-- [ ] 小黄鸭 LSFG frame interpolation via an external `Lossless.dll` (supplied by the user; not bundled
-  or distributed with the app)
+- [x] Redesigned theme and typography/layout, including 首页 / 网络 / 设置 page refresh and settings
+  regrouped into 外观 / 播放 / 媒体库 / 关于; light / dark / follow-system theme switch with a soft
+  off-white light theme
+- [x] Audio parsing / selection (audio track selection and audio decoding mode: auto / FFmpeg
+  software / SPDIF passthrough)
 - [ ] Super-resolution / upscaling (cannot be enabled together with frame interpolation)
-- [ ] Audio parsing / selection
-- [ ] In-app error log viewer
-- [ ] User-selectable custom theme colours
+- Cancelled: ~~小黄鸭 LSFG frame interpolation via an external `Lossless.dll`~~
+- Cancelled: ~~In-app error log viewer~~
+- Cancelled: ~~User-selectable custom theme colours~~
 - [ ] More features are being planned…
 
 ## License
