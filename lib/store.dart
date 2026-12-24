@@ -117,9 +117,14 @@ class PlayerSettings {
   bool verticalRightEnabled = true;
   bool subtitleAutoLoad = true;
 
-  /// mpv `hwdec` value: 'mediacodec' (hardware), 'mediacodec-copy',
-  /// 'auto-safe' or 'no' (FFmpeg software decoding).
-  String hwdec = 'mediacodec';
+  /// mpv `hwdec` value: 'auto-safe' (default), 'mediacodec' (hardware),
+  /// 'mediacodec-copy' or 'no' (FFmpeg software decoding).
+  String hwdec = 'auto-safe';
+
+  /// Audio decoding mode: 'auto' (mpv default / FFmpeg), 'ffmpeg' (force
+  /// software decoding, disable passthrough) or 'spdif' (compressed audio
+  /// passthrough for AC3/EAC3/DTS/DTS-HD/TrueHD when supported).
+  String audioDecode = 'auto';
 
   /// Video sizing mode: 'fit' | 'fill' | 'stretch' | '16:9' | '4:3' | '1:1'.
   String scaleMode = 'fit';
@@ -137,8 +142,8 @@ class PlayerSettings {
   bool interpFullSize = false;
 
   /// 「显示帧率 / 延时角标」: FPS / latency chip at the right end of the
-  /// player's bottom bar.
-  bool showStatsBadge = true;
+  /// player's bottom bar. Off by default.
+  bool showStatsBadge = false;
 
   /// Background opacity of the player's «更多» / «播放列表» side panels
   /// (0.30–1.00, default 0.50). The text stays opaque.
@@ -158,12 +163,14 @@ class PlayerSettings {
         'verticalRightEnabled': verticalRightEnabled,
         'subtitleAutoLoad': subtitleAutoLoad,
         'hwdec': hwdec,
+        'audioDecode': audioDecode,
         'scaleMode': scaleMode,
         'fastSeek': fastSeek,
         'interpEnabled': interpEnabled,
         'interpFullSize': interpFullSize,
         'showStatsBadge': showStatsBadge,
         'panelOpacity': panelOpacity,
+        'defaultsVersion': 2,
       };
 
   void applyJson(Map<String, Object?> j) {
@@ -179,6 +186,13 @@ class PlayerSettings {
     verticalRightEnabled = j['verticalRightEnabled'] as bool? ?? verticalRightEnabled;
     subtitleAutoLoad = j['subtitleAutoLoad'] as bool? ?? subtitleAutoLoad;
     hwdec = j['hwdec'] as String? ?? hwdec;
+    audioDecode = j['audioDecode'] as String? ?? audioDecode;
+    // Migrate the old defaults once: hwdec used to default to MediaCodec and
+    // the FPS badge to on; the 2.0 defaults are auto-safe and off.
+    if (j['defaultsVersion'] == null) {
+      if (hwdec == 'mediacodec') hwdec = 'auto-safe';
+      if (showStatsBadge) showStatsBadge = false;
+    }
     scaleMode = j['scaleMode'] as String? ?? scaleMode;
     fastSeek = j['fastSeek'] as bool? ?? fastSeek;
     interpEnabled = j['interpEnabled'] as bool? ?? interpEnabled;

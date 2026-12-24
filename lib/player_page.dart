@@ -282,6 +282,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
       // Volume is controlled through the system media stream, keep mpv at 100%.
       await MakuMpv.instance.setProperty('volume', '100');
       await MakuMpv.instance.setProperty('options/hwdec', _p.hwdec);
+      await _applyAudioDecode();
       // 快速定位 (like Reex): keyframe seeks for speed, lower precision.
       await MakuMpv.instance.setProperty('options/hr-seek', _p.fastSeek ? 'no' : 'yes');
       // mpv built-in stats overlay (stats.lua): font_size 20 -> 22 (+1sp).
@@ -1242,6 +1243,17 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     '4:3': '4:3',
     '1:1': '1:1',
   };
+
+  /// Applies the audio decoding choice: mpv uses FFmpeg software decoding by
+  /// default; SPDIF mode enables compressed passthrough for AC3/EAC3/DTS/TrueHD
+  /// (other codecs still decode normally). 'ffmpeg' explicitly disables
+  /// passthrough.
+  Future<void> _applyAudioDecode() async {
+    final spdif = _p.audioDecode == 'spdif' ? 'ac3,eac3,dts,dts-hd,truehd' : '';
+    try {
+      await MakuMpv.instance.setProperty('options/audio-spdif', spdif);
+    } catch (_) {}
+  }
 
   /// Pushes the video sizing mode to mpv: fit (default), fill/crop via
   /// panscan, stretch via keepaspect=no, unscaled 1:1 pixels via

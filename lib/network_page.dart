@@ -7,13 +7,41 @@ import 'mpv.dart';
 import 'net_browser_page.dart';
 import 'player_page.dart';
 import 'store.dart';
+import 'ui_theme.dart';
 
 const Map<String, String> _kTypeLabels = {
-  'iptv': 'IPTV 链接',
+  'smb': 'SMB',
   'webdav': 'WebDAV',
   'ftp': 'FTP',
-  'smb': 'SMB',
+  'iptv': 'IPTV',
 };
+
+const List<String> _kTypeOrder = ['smb', 'webdav', 'ftp', 'iptv'];
+
+LinearGradient _typeGradient(String type) {
+  return switch (type) {
+    'webdav' => const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFF2A9486), Color(0xFF67C9B8)],
+      ),
+    'ftp' => const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFFBD713A), Color(0xFFEBA561)],
+      ),
+    'iptv' => const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFFB3477E), Color(0xFFE77CA6)],
+      ),
+    _ => const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFF5868D4), Color(0xFF8796F2)],
+      ),
+  };
+}
 
 const Map<String, String> _kUrlHints = {
   'iptv': 'http://example.com/iptv.m3u',
@@ -48,6 +76,7 @@ class NetworkPage extends StatefulWidget {
 
 class _NetworkPageState extends State<NetworkPage> {
   final TextEditingController _linkCtrl = TextEditingController();
+  String _filterType = 'all';
 
   @override
   void dispose() {
@@ -145,8 +174,10 @@ class _NetworkPageState extends State<NetworkPage> {
   /// Opens the add dialog (or the edit dialog when [initial] is given) and
   /// saves the resulting source into the list.
   Future<void> _showSourceDialog({NetworkSource? initial}) async {
-    final src = await showDialog<NetworkSource>(
+    final src = await showModalBottomSheet<NetworkSource>(
       context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
       builder: (_) => _AddSourceDialog(initial: initial),
     );
     if (src == null) return;
@@ -164,103 +195,383 @@ class _NetworkPageState extends State<NetworkPage> {
   @override
   Widget build(BuildContext context) {
     final sources = MakuStore.instance.networkSources;
-    final cs = Theme.of(context).colorScheme;
+    final filtered = _filterType == 'all'
+        ? sources
+        : sources.where((s) => s.type == _filterType).toList();
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('网络'),
-        actions: [
-          // U+2295 CIRCLED PLUS from the bundled MiSans font: the ring and
-          // the cross are one glyph, so their strokes/sizes always match.
-          IconButton(
-            tooltip: '添加网络源',
-            icon: const Text(
-              '⊕',
-              style: TextStyle(fontFamily: 'MiSans', fontSize: 26, height: 1.0),
+      backgroundColor: MakuColors.pageBg(context),
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '链接与远程来源',
+                          style: TextStyle(
+                            color: MakuColors.muted(context),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.45,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '网络',
+                          style: TextStyle(
+                            color: MakuColors.text(context),
+                            fontSize: 27,
+                            fontWeight: FontWeight.w700,
+                            height: 1.15,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 5),
+                    child: Material(
+                      color: MakuColors.accent(context),
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => _showSourceDialog(),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.add, size: 16, color: MakuColors.onAccent(context)),
+                              const SizedBox(width: 4),
+                              Text(
+                                '添加源',
+                                style: TextStyle(
+                                  color: MakuColors.onAccent(context),
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-            onPressed: () => _showSourceDialog(),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                children: [
+                  _linkCard(context),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Text(
+                        '已保存的网络源',
+                        style: TextStyle(
+                          color: MakuColors.text(context),
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: MakuColors.accentSoft(context),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '${filtered.length}',
+                          style: TextStyle(
+                            color: MakuColors.accentStrong(context),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _typeChip(context, 'all', '全部'),
+                      for (final t in _kTypeOrder) _typeChip(context, t, _kTypeLabels[t] ?? t),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  if (filtered.isEmpty)
+                    Container(
+                      margin: const EdgeInsets.only(top: 4),
+                      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 18),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: MakuColors.outlineStrong(context)),
+                      ),
+                      child: Text(
+                        sources.isEmpty
+                            ? '还没有添加网络源，点右上角「添加源」添加 SMB / FTP / WebDAV 或 IPTV 链接'
+                            : '这个分类下还没有网络源',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: MakuColors.muted(context), fontSize: 12.5),
+                      ),
+                    )
+                  else
+                    for (final s in filtered) ...[
+                      _sourceCard(context, s),
+                      const SizedBox(height: 9),
+                    ],
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: MakuColors.accentSoft(context),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.info_outline, size: 15, color: MakuColors.accentStrong(context)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '长按网络源可修改或删除；局域网来源需要「本地网络」权限。',
+                            style: TextStyle(
+                              color: MakuColors.accentStrong(context),
+                              fontSize: 10.5,
+                              height: 1.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _linkCard(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(15, 15, 15, 16),
+      decoration: MakuColors.cardDecoration(context, radius: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              MakuIconBadge(Icons.link, size: 30),
+              const SizedBox(width: 9),
+              Text(
+                '链接播放',
+                style: TextStyle(
+                  color: MakuColors.text(context),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '粘贴视频直链（http / https / rtsp / rtmp / ftp 等）直接播放',
+            style: TextStyle(color: MakuColors.muted(context), fontSize: 11.5, height: 1.45),
+          ),
+          const SizedBox(height: 11),
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: MakuColors.cardAlt(context),
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(color: MakuColors.outline(context)),
+                  ),
+                  child: Row(
+                    children: [
+                      const SizedBox(width: 10),
+                      Icon(Icons.link, size: 16, color: MakuColors.muted(context)),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TextField(
+                          controller: _linkCtrl,
+                          keyboardType: TextInputType.url,
+                          style: TextStyle(color: MakuColors.text(context), fontSize: 12.5),
+                          decoration: InputDecoration(
+                            hintText: 'https://example.com/video.mp4',
+                            hintStyle: TextStyle(color: MakuColors.muted(context), fontSize: 12),
+                            border: InputBorder.none,
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                          onTap: _pasteFromClipboard,
+                          onSubmitted: (_) => _playLink(),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '粘贴',
+                        icon: const Icon(Icons.content_paste, size: 17),
+                        color: MakuColors.muted(context),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                        style: IconButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => _pasteFromClipboard(force: true),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 7),
+              SizedBox(
+                height: 42,
+                child: FilledButton.icon(
+                  onPressed: _playLink,
+                  icon: const Icon(Icons.play_arrow, size: 16),
+                  label: const Text('播放', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: MakuColors.accent(context),
+                    foregroundColor: MakuColors.onAccent(context),
+                    padding: const EdgeInsets.symmetric(horizontal: 13),
+                    minimumSize: const Size(0, 42),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-            child: Text('链接播放', style: Theme.of(context).textTheme.titleMedium),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Text(
-              '粘贴视频直链（http/https/rtsp/rtmp/ftp 等）直接播放',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+    );
+  }
+
+  Widget _typeChip(BuildContext context, String type, String label) {
+    final active = _filterType == type;
+    return Material(
+      color: active ? MakuColors.accentSoft(context) : MakuColors.card(context),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(999),
+        side: BorderSide(
+          color: active ? Colors.transparent : MakuColors.outline(context),
+        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: () => setState(() => _filterType = type),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: active ? MakuColors.accentStrong(context) : MakuColors.textSecondary(context),
+              fontSize: 11,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _linkCtrl,
-                    keyboardType: TextInputType.url,
-                    decoration: InputDecoration(
-                      hintText: 'https://example.com/video.mp4',
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                      suffixIcon: IconButton(
-                        tooltip: '粘贴',
-                        icon: const Icon(Icons.content_paste, size: 20),
-                        onPressed: () => _pasteFromClipboard(force: true),
-                      ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sourceCard(BuildContext context, NetworkSource s) {
+    return Material(
+      color: MakuColors.card(context),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(17),
+        side: BorderSide(color: MakuColors.outline(context)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _openSource(s),
+        onLongPress: () => _showSourceMenu(s),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  gradient: _typeGradient(s.type),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(_typeIcon(s.type), size: 19, color: Colors.white),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            s.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: MakuColors.text(context),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: MakuColors.accentSoft(context),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            _kTypeLabels[s.type] ?? s.type,
+                            style: TextStyle(
+                              color: MakuColors.accentStrong(context),
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    onTap: _pasteFromClipboard,
-                    onSubmitted: (_) => _playLink(),
-                  ),
+                    const SizedBox(height: 3),
+                    Text(
+                      s.url,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: MakuColors.muted(context), fontSize: 10.5),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: _playLink,
-                  icon: const Icon(Icons.play_arrow),
-                  label: const Text('播放'),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 24),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Row(
-              children: [
-                Text('网络协议 / IPTV', style: Theme.of(context).textTheme.titleMedium),
-                const Spacer(),
-                Text(
-                  '${sources.length} 个',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
-          if (sources.isEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: Text(
-                '还没有添加网络源，点右上角 + 添加 SMB / FTP / WebDAV 或 IPTV 链接',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
               ),
-            ),
-          for (final s in sources)
-            ListTile(
-              leading: Icon(_typeIcon(s.type)),
-              title: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text(
-                '${_kTypeLabels[s.type] ?? s.type} · ${s.url}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              onTap: () => _openSource(s),
-              onLongPress: () => _showSourceMenu(s),
-            ),
-        ],
+              const SizedBox(width: 6),
+              Icon(Icons.chevron_right, size: 17, color: MakuColors.muted(context).withValues(alpha: 0.6)),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -331,7 +642,7 @@ class _AddSourceDialog extends StatefulWidget {
 }
 
 class _AddSourceDialogState extends State<_AddSourceDialog> {
-  String _type = 'iptv';
+  String _type = 'smb';
   String? _urlError;
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _urlCtrl = TextEditingController();
@@ -385,99 +696,252 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
   @override
   Widget build(BuildContext context) {
     final needsAuth = _type != 'iptv';
-    return AlertDialog(
-      title: Text(_editing ? '编辑网络源' : '添加网络源'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_editing)
-              Row(
-                children: [
-                  Icon(_typeIcon(_type), size: 20),
-                  const SizedBox(width: 8),
-                  Text(
-                    '类型：${_kTypeLabels[_type] ?? _type}',
-                    style: Theme.of(context).textTheme.labelLarge,
-                  ),
-                ],
-              )
-            else
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  for (final e in _kTypeLabels.entries)
-                    ChoiceChip(
-                      label: Text(e.value),
-                      selected: _type == e.key,
-                      onSelected: (_) => setState(() => _type = e.key),
+    final textColor = MakuColors.text(context);
+    final muted = MakuColors.muted(context);
+
+    OutlineInputBorder border(Color color, [double width = 1]) => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: color, width: width),
+        );
+    InputDecoration deco(String label, {String? hint, String? error}) => InputDecoration(
+          labelText: label,
+          hintText: hint,
+          errorText: error,
+          filled: true,
+          fillColor: MakuColors.cardAlt(context),
+          isDense: true,
+          labelStyle: TextStyle(color: muted, fontSize: 12),
+          hintStyle: TextStyle(color: muted, fontSize: 12),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 11, vertical: 12),
+          enabledBorder: border(MakuColors.outline(context)),
+          border: border(MakuColors.outline(context)),
+          focusedBorder: border(MakuColors.accent(context), 1.4),
+        );
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Container(
+        decoration: BoxDecoration(
+          color: MakuColors.card(context),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          border: Border(top: BorderSide(color: MakuColors.outline(context))),
+        ),
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.86),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: MakuColors.outlineStrong(context),
+                      borderRadius: BorderRadius.circular(999),
                     ),
-                ],
-              ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _nameCtrl,
-              decoration: const InputDecoration(
-                labelText: '名称（可选）',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _urlCtrl,
-              keyboardType: TextInputType.url,
-              onChanged: (_) => setState(() => _urlError = null),
-              decoration: InputDecoration(
-                labelText: '地址',
-                hintText: _kUrlHints[_type],
-                errorText: _urlError,
-                border: const OutlineInputBorder(),
-                isDense: true,
-              ),
-            ),
-            if (needsAuth) ...[
-              const SizedBox(height: 12),
-              TextField(
-                controller: _userCtrl,
-                onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(
-                  labelText: '用户名（可选）',
-                  border: OutlineInputBorder(),
-                  isDense: true,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _passCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: '密码（可选）',
-                  border: OutlineInputBorder(),
-                  isDense: true,
+                const SizedBox(height: 12),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    _editing ? '编辑网络源' : '添加网络源',
+                    style: TextStyle(
+                      color: textColor,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
-              ),
-              if (_type == 'webdav' &&
-                  _urlCtrl.text.trim().toLowerCase().startsWith('http://') &&
-                  _userCtrl.text.trim().isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  '注意：明文 HTTP 下 Basic 认证的账号密码可能被局域网内他人截获，能用 HTTPS 请改用 HTTPS。',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.error,
+                const SizedBox(height: 10),
+                if (_editing)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            gradient: _typeGradient(_type),
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Icon(_typeIcon(_type), size: 15, color: Colors.white),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '类型：${_kTypeLabels[_type] ?? _type}',
+                          style: TextStyle(
+                            color: textColor,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < _kTypeOrder.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 7),
+                          Expanded(child: _protocolTile(context, _kTypeOrder[i])),
+                        ],
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: TextField(
+                    controller: _nameCtrl,
+                    style: TextStyle(color: textColor, fontSize: 12.5),
+                    decoration: deco('名称（可选）', hint: '例如：客厅电脑 / 直播源'),
+                  ),
+                ),
+                const SizedBox(height: 9),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: TextField(
+                    controller: _urlCtrl,
+                    keyboardType: TextInputType.url,
+                    style: TextStyle(color: textColor, fontSize: 12.5),
+                    onChanged: (_) => setState(() => _urlError = null),
+                    decoration: deco('地址', hint: _kUrlHints[_type], error: _urlError),
+                  ),
+                ),
+                if (needsAuth) ...[
+                  const SizedBox(height: 9),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: TextField(
+                      controller: _userCtrl,
+                      style: TextStyle(color: textColor, fontSize: 12.5),
+                      onChanged: (_) => setState(() {}),
+                      decoration: deco('用户名（可选）'),
+                    ),
+                  ),
+                  const SizedBox(height: 9),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: TextField(
+                      controller: _passCtrl,
+                      obscureText: true,
+                      style: TextStyle(color: textColor, fontSize: 12.5),
+                      decoration: deco('密码（可选）'),
+                    ),
+                  ),
+                  if (_type == 'webdav' &&
+                      _urlCtrl.text.trim().toLowerCase().startsWith('http://') &&
+                      _userCtrl.text.trim().isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        '注意：明文 HTTP 下 Basic 认证的账号密码可能被局域网内他人截获，能用 HTTPS 请改用 HTTPS。',
+                        style: TextStyle(color: MakuColors.warning(context), fontSize: 10.5, height: 1.5),
                       ),
+                    ),
+                  ],
+                ],
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 40,
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: textColor,
+                            side: BorderSide(color: MakuColors.outlineStrong(context)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: const Text('取消'),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: SizedBox(
+                        height: 40,
+                        child: FilledButton(
+                          onPressed: _save,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: MakuColors.accent(context),
+                            foregroundColor: MakuColors.onAccent(context),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: const Text(
+                            '保存',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
-            ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _protocolTile(BuildContext context, String type) {
+    final active = _type == type;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => setState(() {
+        _type = type;
+        _urlError = null;
+      }),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+        decoration: BoxDecoration(
+          color: active ? MakuColors.accentSoft(context) : MakuColors.cardAlt(context),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: active ? MakuColors.accent(context) : MakuColors.outline(context),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                gradient: _typeGradient(type),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Icon(_typeIcon(type), size: 15, color: Colors.white),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              _kTypeLabels[type] ?? type,
+              maxLines: 1,
+              style: TextStyle(
+                color: active ? MakuColors.accentStrong(context) : MakuColors.textSecondary(context),
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ],
         ),
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-        FilledButton(onPressed: _save, child: const Text('保存')),
-      ],
     );
   }
 }

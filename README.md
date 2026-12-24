@@ -36,12 +36,13 @@ latency badge, and an independent subtitle layer while interpolating).
   follows the video resolution (long side clamped to 1280–1920, even); the default half-size work
   canvas can be switched to full-size in 更多 or Settings → 插帧 (full-size only takes effect while
   interpolation is on; with it off playback stays on the zero-copy path). The bottom bar shows measured
-  live FPS / source FPS / latency in a chip on its right side (toggle 「显示帧率 / 延时角标」 in Settings → 插帧 or 更多).
+  live FPS / source FPS / latency in a chip on its right side (toggle 「显示帧率 / 延时角标」 in Settings → 插帧 or 更多; off by default).
   Entering picture-in-picture turns interpolation off and the switch stays off after leaving PiP
 - Independent subtitle layer (libass, same libmpv symbols): embedded MKV ASS/SSA tracks and
   external subtitle files (ASS/SSA, SRT converted to ASS) are drawn in Vulkan separately from the
   interpolated frames; other subtitles (embedded bitmap/SRT, network streams) stay burned in by mpv
-- Decoder mode: MediaCodec hardware, MediaCodec copy, auto-safe, or FFmpeg software decoding
+- Decoder mode: auto-safe (default), MediaCodec hardware, MediaCodec copy, or FFmpeg software
+  decoding; audio decoding: auto / FFmpeg software / SPDIF passthrough (AC3 / EAC3 / DTS / TrueHD)
 - Picture size: fit, fill (crop), stretch, unscaled (1:1 pixels), 16:9 / 4:3 / 1:1
 - Rotate 180° (real display rotation) and horizontal mirror (GLSL hook shader)
 - Speed control, long-press speed boost, previous / next frame, same-folder playlist with auto-next
@@ -69,6 +70,11 @@ Each gesture can be disabled in Settings → Gestures.
 - Audio / subtitle track selection and ±delay adjustment
 
 ### More player features
+- 2.0 pages: 首页 / 网络 / 设置 share the 2.0 warm off-white light and deep dark palette — large headers,
+  card lists, a compact 继续观看 strip (100dp wide, exact 16:9), list / 2-column grid / folder views
+  with a folder detail page, link-play card and type-filtered SMB / WebDAV / FTP / IPTV source cards
+  on 网络; settings are regrouped into 外观 / 播放 / 媒体库 / 关于 with an inline 跟随系统 / 浅色 / 深色
+  theme selector
 - 2.0 player layout: compact top bar with title / index, top & bottom gradient scrims, a single bottom
   dock (transport on the left; live FPS / source FPS / latency chip, frame-step and rotate on the
   right), and right-side translucent 更多 / 播放列表 panels in landscape sharing a panel-opacity

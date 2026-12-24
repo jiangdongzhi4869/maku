@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'mpv.dart';
 import 'screenshots_page.dart';
 import 'store.dart';
+import 'ui_theme.dart';
 
 const Map<String, int> _kTextColors = {
   '白色': 0xFFFFFFFF,
@@ -30,11 +31,19 @@ const String _kLicensePdfUrl =
     'https://github.com/jiangdongzhi4869/maku/blob/main/assets/licenses/MiSans_LICENSE.pdf';
 
 const Map<String, String> _kHwdecLabels = {
-  'mediacodec': '硬解（MediaCodec）',
-  'mediacodec-copy': '硬解（拷贝到内存）',
-  'auto-safe': '自动选择',
-  'no': '软解（FFmpeg 内置）',
+  'auto-safe': '自动安全',
+  'mediacodec': 'MediaCodec 硬件',
+  'mediacodec-copy': 'MediaCodec 复制',
+  'no': 'FFmpeg 软件',
 };
+
+const Map<String, String> _kAudioDecodeLabels = {
+  'auto': '自动',
+  'ffmpeg': 'FFmpeg 软解',
+  'spdif': 'SPDIF 直通',
+};
+
+const String _kAppVersion = '2.0.0';
 
 const Map<String, String> _kThumbStrategyLabels = {
   'first': '首帧',
@@ -48,14 +57,14 @@ const List<int> _kThumbPositionOptions = [
 
 /// Settings groups; tapping a group opens its own page.
 enum _SettingsGroup {
-  library('视频库', '缩略图生成、隐藏视频扫描'),
+  library('视频库', '缩略图生成策略、取帧位置、隐藏视频扫描'),
   history('播放历史记忆', '进度、音量、亮度、倍速、字幕轨、音轨'),
-  screenshot('截图', '存放位置、查看与多选删除'),
-  player('播放器', '控件自动隐藏、解码方式'),
+  screenshot('截图', '存放位置、缩略图预览与多选删除'),
+  player('播放器', '控件自动隐藏、解码方式、快速定位'),
   gesture('手势', '双击、长按、滑动'),
-  subtitle('字幕', '自动加载字幕、字幕样式'),
-  interp('插帧', '启用插帧 2×、全尺寸插帧画布、帧率角标'),
-  about('关于', '隐私与权限、版本信息、MiSans 字体许可');
+  subtitle('字幕', '自动加载字幕、字体、字号与描边样式'),
+  interp('插帧', '启用插帧 2×、全尺寸画布、帧率角标'),
+  about('关于 Maku', '版本信息、MiSans 字体许可');
 
   const _SettingsGroup(this.title, this.summary);
 
@@ -197,18 +206,219 @@ class SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver 
     );
   }
 
-  Widget _groupTile(BuildContext context, _SettingsGroup group) {
-    return ListTile(
-      title: Text(group.title),
-      subtitle: Text(group.summary),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => group == _SettingsGroup.screenshot
-              ? const ScreenshotsPage()
-              : _SettingsGroupPage(group: group),
+  void _openGroup(_SettingsGroup group) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => group == _SettingsGroup.screenshot
+            ? const ScreenshotsPage()
+            : _SettingsGroupPage(group: group),
+      ),
+    );
+  }
+
+  void _openPrivacy() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const _PermissionsPage()),
+    );
+  }
+
+  Widget _sectionLabel(BuildContext context, String title, [String? hint]) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 14, 4, 7),
+      child: Row(
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              color: MakuColors.muted(context),
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.45,
+            ),
+          ),
+          const Spacer(),
+          if (hint != null)
+            Text(hint, style: TextStyle(color: MakuColors.muted(context), fontSize: 10.5)),
+        ],
+      ),
+    );
+  }
+
+  Widget _card(BuildContext context, List<Widget> children) {
+    final rows = <Widget>[];
+    for (var i = 0; i < children.length; i++) {
+      if (i > 0) {
+        rows.add(Container(
+          height: 1,
+          margin: const EdgeInsets.only(left: 56, right: 13),
+          color: MakuColors.outline(context),
+        ));
+      }
+      rows.add(children[i]);
+    }
+    return Material(
+      color: MakuColors.card(context),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: MakuColors.outline(context)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: rows),
+    );
+  }
+
+  Widget _row(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    VoidCallback? onTap,
+    Widget? trailing,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+        child: Row(
+          children: [
+            MakuIconBadge(icon, size: 32),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: MakuColors.text(context),
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: MakuColors.muted(context),
+                      fontSize: 11,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (trailing != null) Padding(padding: const EdgeInsets.only(left: 8), child: trailing),
+            const SizedBox(width: 3),
+            Icon(Icons.chevron_right, size: 18, color: MakuColors.muted(context).withValues(alpha: 0.65)),
+          ],
         ),
       ),
+    );
+  }
+
+  Widget _appearanceCard(BuildContext context) {
+    return ValueListenableBuilder<String>(
+      valueListenable: MakuStore.instance.themeMode,
+      builder: (context, mode, _) {
+        Widget seg(String value, IconData icon, String label) {
+          final active = mode == value;
+          return Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => MakuStore.instance.setThemeMode(value),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                height: 34,
+                decoration: BoxDecoration(
+                  color: active ? MakuColors.card(context) : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: active
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: MakuColors.isDark(context) ? 0.28 : 0.10,
+                            ),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 15,
+                      color: active ? MakuColors.accentStrong(context) : MakuColors.muted(context),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                        color: active ? MakuColors.accentStrong(context) : MakuColors.muted(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+
+        return Container(
+          padding: const EdgeInsets.fromLTRB(13, 13, 13, 14),
+          decoration: MakuColors.cardDecoration(context, radius: 20),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  MakuIconBadge(Icons.brightness_6_outlined, size: 32),
+                  const SizedBox(width: 10),
+                  Text(
+                    '主题',
+                    style: TextStyle(
+                      color: MakuColors.text(context),
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Text(
+                    '跟随系统 / 浅色 / 深色',
+                    style: TextStyle(color: MakuColors.muted(context), fontSize: 10.5),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 11),
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: MakuColors.cardAlt(context),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: MakuColors.outline(context)),
+                ),
+                child: Row(
+                  children: [
+                    seg('system', Icons.contrast, '跟随系统'),
+                    const SizedBox(width: 5),
+                    seg('light', Icons.light_mode_outlined, '浅色'),
+                    const SizedBox(width: 5),
+                    seg('dark', Icons.dark_mode_outlined, '深色'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -217,47 +427,117 @@ class SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver 
     final missing = _missingFeatures;
     final showBanner =
         _status != null && !MakuStore.instance.featureBannerDismissed && missing.isNotEmpty;
-    final children = <Widget>[];
-    if (showBanner) {
-      children.add(_buildBanner(context, missing));
-      children.add(const Divider(height: 1));
-    }
-    for (var i = 0; i < _SettingsGroup.values.length; i++) {
-      if (i > 0) children.add(const Divider(height: 1));
-      children.add(_groupTile(context, _SettingsGroup.values[i]));
-    }
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('设置'),
-        actions: [
-          ValueListenableBuilder<String>(
-            valueListenable: MakuStore.instance.themeMode,
-            builder: (context, mode, _) {
-              final (icon, label) = switch (mode) {
-                'light' => (Icons.light_mode_outlined, '浅色'),
-                'dark' => (Icons.dark_mode_outlined, '深色'),
-                _ => (Icons.brightness_auto_outlined, '跟随系统'),
-              };
-              return IconButton(
-                tooltip: '主题：$label（点按切换）',
-                icon: Icon(icon),
-                onPressed: _cycleTheme,
-              );
-            },
-          ),
-        ],
+      backgroundColor: MakuColors.pageBg(context),
+      body: SafeArea(
+        bottom: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(2, 4, 2, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Maku $_kAppVersion',
+                    style: TextStyle(
+                      color: MakuColors.muted(context),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.45,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '设置',
+                    style: TextStyle(
+                      color: MakuColors.text(context),
+                      fontSize: 27,
+                      fontWeight: FontWeight.w700,
+                      height: 1.15,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (showBanner) _buildBanner(context, missing),
+            _sectionLabel(context, '外观', '实时生效'),
+            _appearanceCard(context),
+            _sectionLabel(context, '播放', '播放器、手势、字幕与插帧'),
+            _card(context, [
+              _row(context,
+                  icon: Icons.tune,
+                  title: '播放器',
+                  subtitle: '控件自动隐藏、解码方式、快速定位',
+                  onTap: () => _openGroup(_SettingsGroup.player)),
+              _row(context,
+                  icon: Icons.touch_app_outlined,
+                  title: '手势',
+                  subtitle: '双击、长按、滑动',
+                  onTap: () => _openGroup(_SettingsGroup.gesture)),
+              _row(context,
+                  icon: Icons.subtitles_outlined,
+                  title: '字幕',
+                  subtitle: '自动加载字幕、字体、字号与描边样式',
+                  onTap: () => _openGroup(_SettingsGroup.subtitle)),
+              _row(context,
+                  icon: Icons.auto_awesome_motion_outlined,
+                  title: '插帧',
+                  subtitle: '启用插帧 2×、全尺寸画布、帧率角标',
+                  onTap: () => _openGroup(_SettingsGroup.interp)),
+            ]),
+            _sectionLabel(context, '媒体库', '扫描、记录与截图'),
+            _card(context, [
+              _row(context,
+                  icon: Icons.video_library_outlined,
+                  title: '视频库',
+                  subtitle: '缩略图生成策略、取帧位置、隐藏视频扫描',
+                  onTap: () => _openGroup(_SettingsGroup.library)),
+              _row(context,
+                  icon: Icons.history,
+                  title: '播放历史记忆',
+                  subtitle: '进度、音量、亮度、倍速、字幕轨、音轨',
+                  onTap: () => _openGroup(_SettingsGroup.history)),
+              _row(context,
+                  icon: Icons.image_outlined,
+                  title: '截图',
+                  subtitle: '存放位置、缩略图预览与多选删除',
+                  onTap: () => _openGroup(_SettingsGroup.screenshot)),
+            ]),
+            _sectionLabel(context, '关于'),
+            _card(context, [
+              _row(context,
+                  icon: Icons.shield_outlined,
+                  title: '隐私与权限',
+                  subtitle: '权限用途、本地数据存储与网络访问说明',
+                  onTap: _openPrivacy),
+              _row(context,
+                  icon: Icons.info_outline,
+                  title: '关于 Maku',
+                  subtitle: '版本信息、MiSans 字体许可',
+                  trailing: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: MakuColors.accentSoft(context),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      _kAppVersion,
+                      style: TextStyle(
+                        color: MakuColors.accentStrong(context),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  onTap: () => _openGroup(_SettingsGroup.about)),
+            ]),
+          ],
+        ),
       ),
-      body: ListView(children: children),
     );
-  }
-
-  static const List<String> _kThemeCycle = ['system', 'light', 'dark'];
-
-  Future<void> _cycleTheme() async {
-    final cur = MakuStore.instance.themeMode.value;
-    final i = _kThemeCycle.indexOf(cur);
-    final next = _kThemeCycle[(i + 1) % _kThemeCycle.length];
-    await MakuStore.instance.setThemeMode(next);
   }
 }
 
@@ -565,29 +845,103 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
     required String Function(T) label,
     Widget Function(T)? leading,
   }) {
-    return showDialog<T>(
+    return showModalBottomSheet<T>(
       context: context,
-      builder: (ctx) => SimpleDialog(
-        title: Text(title),
-        children: [
-          for (final o in options)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(ctx).pop(o),
-              child: Row(
-                children: [
-                  Icon(
-                    o == current
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_unchecked,
-                    size: 20,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.72),
+        decoration: BoxDecoration(
+          color: MakuColors.card(ctx),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          border: Border(top: BorderSide(color: MakuColors.outline(ctx))),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 8),
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: MakuColors.outlineStrong(ctx),
+                    borderRadius: BorderRadius.circular(999),
                   ),
-                  const SizedBox(width: 12),
-                  if (leading != null) ...[leading(o), const SizedBox(width: 8)],
-                  Text(label(o)),
-                ],
+                ),
               ),
-            ),
-        ],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    color: MakuColors.text(ctx),
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                  children: [
+                    for (final o in options)
+                      Builder(builder: (ctx2) {
+                        final selected = o == current;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => Navigator.of(ctx).pop(o),
+                            child: Container(
+                              constraints: const BoxConstraints(minHeight: 44),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: selected ? MakuColors.accentSoft(ctx) : Colors.transparent,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    selected
+                                        ? Icons.radio_button_checked
+                                        : Icons.radio_button_unchecked,
+                                    size: 18,
+                                    color: selected
+                                        ? MakuColors.accent(ctx)
+                                        : MakuColors.outlineStrong(ctx),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  if (leading != null) ...[leading(o), const SizedBox(width: 8)],
+                                  Expanded(
+                                    child: Text(
+                                      label(o),
+                                      style: TextStyle(
+                                        color: selected
+                                            ? MakuColors.accentStrong(ctx)
+                                            : MakuColors.text(ctx),
+                                        fontSize: 13,
+                                        fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                                      ),
+                                    ),
+                                  ),
+                                  if (selected)
+                                    Icon(Icons.check, size: 17, color: MakuColors.accentStrong(ctx)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -850,14 +1204,26 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
         ),
         ListTile(
           title: const Text('解码方式'),
-          subtitle: const Text('硬解用系统 MediaCodec，软解用 FFmpeg 内置；重开视频生效'),
+          subtitle: const Text('默认自动安全；重开视频生效'),
           trailing: Text(_kHwdecLabels[_p.hwdec] ?? _p.hwdec),
           onTap: () => _pick<String>(
             title: '解码方式',
             current: _p.hwdec,
-            options: const ['mediacodec', 'mediacodec-copy', 'auto-safe', 'no'],
+            options: const ['auto-safe', 'mediacodec', 'mediacodec-copy', 'no'],
             label: (o) => _kHwdecLabels[o] ?? o,
             onPicked: (o) => _p.hwdec = o,
+          ),
+        ),
+        ListTile(
+          title: const Text('音频解码'),
+          subtitle: const Text('选择音频解码方式；重开视频生效'),
+          trailing: Text(_kAudioDecodeLabels[_p.audioDecode] ?? _p.audioDecode),
+          onTap: () => _pick<String>(
+            title: '音频解码',
+            current: _p.audioDecode,
+            options: const ['auto', 'ffmpeg', 'spdif'],
+            label: (o) => _kAudioDecodeLabels[o] ?? o,
+            onPicked: (o) => _p.audioDecode = o,
           ),
         ),
         SwitchListTile(
@@ -975,7 +1341,7 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
         SwitchListTile(
           title: const Text('显示帧率 / 延时角标'),
           subtitle: const Text(
-            '播放页底栏右侧显示实时帧率 / 源帧率 / 延时（与播放页「更多」→「插帧」里的同名开关同步）',
+            '默认关闭；播放页底栏右侧显示实时帧率 / 源帧率 / 延时（与播放页「更多」→「插帧」里的同名开关同步）',
           ),
           value: _p.showStatsBadge,
           onChanged: (v) => _update(() => _p.showStatsBadge = v),
@@ -1007,7 +1373,7 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
         ),
         const ListTile(
           title: Text('Maku'),
-          subtitle: Text('基于 Flutter + libmpv（mpv / FFmpeg / libplacebo）'),
+          subtitle: Text('版本 $_kAppVersion · 基于 Flutter + libmpv（mpv / FFmpeg / libplacebo）'),
         ),
         ListTile(
           title: const Text('字幕字体：MiSans'),
@@ -1031,8 +1397,25 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
       _SettingsGroup.about => _aboutBody(),
     };
     return Scaffold(
-      appBar: AppBar(title: Text(widget.group.title)),
-      body: body,
+      backgroundColor: MakuColors.pageBg(context),
+      appBar: AppBar(
+        title: Text(widget.group.title),
+        backgroundColor: MakuColors.pageBg(context),
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+      ),
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        child: Material(
+          color: MakuColors.card(context),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: MakuColors.outline(context)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: body,
+        ),
+      ),
     );
   }
 
