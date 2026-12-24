@@ -741,7 +741,7 @@ class _HomePageState extends State<HomePage> {
                     crossAxisCount: cols,
                     mainAxisSpacing: 11,
                     crossAxisSpacing: 11,
-                    mainAxisExtent: cardW * 9 / 16 + 48,
+                    mainAxisExtent: cardW * 9 / 16 + 56,
                   ),
                   delegate: SliverChildBuilderDelegate(
                     (ctx, i) => _folderCard(ctx, dirs[i], groups[dirs[i]]!, videos),
@@ -1071,11 +1071,11 @@ class _HomePageState extends State<HomePage> {
         text: '${formatDuration(Duration(seconds: watched))} / ${formatDuration(Duration(seconds: total))}',
         style: TextStyle(color: MakuColors.accentStrong(context), fontWeight: FontWeight.w600),
       ));
-      spans.add(TextSpan(text: '  ·  ', style: baseStyle));
+      spans.add(TextSpan(text: ' · ', style: baseStyle));
     }
     spans.add(TextSpan(text: formatBytes(v.sizeBytes), style: baseStyle));
     if (res != null) {
-      spans.add(TextSpan(text: '  ·  ', style: baseStyle));
+      spans.add(TextSpan(text: ' · ', style: baseStyle));
       spans.add(TextSpan(text: res, style: baseStyle));
     }
     return Material(
@@ -1148,7 +1148,7 @@ class _HomePageState extends State<HomePage> {
                       style: TextStyle(color: MakuColors.text(context), fontSize: 12, fontWeight: FontWeight.w600, height: 1.36),
                     ),
                     Text(
-                      res == null ? formatBytes(v.sizeBytes) : '${formatBytes(v.sizeBytes)}  ·  $res',
+                      res == null ? formatBytes(v.sizeBytes) : '${formatBytes(v.sizeBytes)} · $res',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(color: MakuColors.muted(context), fontSize: 10.5, fontFeatures: const [FontFeature.tabularFigures()]),

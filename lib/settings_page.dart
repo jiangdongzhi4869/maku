@@ -1097,6 +1097,8 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
 
   Widget _libraryBody() {
     return ListView(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
       children: [
         ListTile(
           title: const Text('缩略图生成策略'),
@@ -1146,6 +1148,8 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
 
   Widget _historyBody() {
     return ListView(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
       children: [
         SwitchListTile(
           title: const Text('播放进度'),
@@ -1184,6 +1188,8 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
 
   Widget _playerBody() {
     return ListView(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
       children: [
         SwitchListTile(
           title: const Text('自动隐藏控件'),
@@ -1238,6 +1244,8 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
 
   Widget _gestureBody() {
     return ListView(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
       children: [
         SwitchListTile(
           title: const Text('双击'),
@@ -1306,6 +1314,8 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
 
   Widget _subtitleBody() {
     return ListView(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
       children: [
         SwitchListTile(
           title: const Text('自动加载字幕'),
@@ -1321,6 +1331,8 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
 
   Widget _interpBody() {
     return ListView(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
       children: [
         SwitchListTile(
           title: const Text('启用插帧 2×'),
@@ -1362,6 +1374,8 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
 
   Widget _aboutBody() {
     return ListView(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
       children: [
         ListTile(
           title: const Text('隐私与权限'),
@@ -1404,7 +1418,7 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
       ),
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
         child: Material(
           color: MakuColors.card(context),
