@@ -1335,17 +1335,6 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
       physics: const NeverScrollableScrollPhysics(),
       children: [
         SwitchListTile(
-          title: const Text('启用插帧 2×'),
-          subtitle: const Text(
-            '开启后播放视频默认使用 ZeroFG 插帧（帧率翻倍）；与播放页右上角「更多」→「插帧与超分」里的「插帧 2×」开关同步',
-          ),
-          value: _p.interpEnabled,
-          onChanged: (v) => _update(() {
-            _p.interpEnabled = v;
-            if (v) _p.superResolution = false;
-          }),
-        ),
-        SwitchListTile(
           title: const Text('超分辨率（Anime4K）'),
           subtitle: const Text(
             '内置 Anime4K v4.0.1 轻量着色器链（适合动画）；与插帧 2× 互斥，开启时会自动关闭插帧并改用拷贝解码，GPU 负载较高；与播放页「更多」→「插帧与超分」同步',
@@ -1354,6 +1343,17 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
           onChanged: (v) => _update(() {
             _p.superResolution = v;
             if (v) _p.interpEnabled = false;
+          }),
+        ),
+        SwitchListTile(
+          title: const Text('启用插帧 2×'),
+          subtitle: const Text(
+            '开启后播放视频默认使用 ZeroFG 插帧（帧率翻倍）；与播放页右上角「更多」→「插帧与超分」里的「插帧 2×」开关同步',
+          ),
+          value: _p.interpEnabled,
+          onChanged: (v) => _update(() {
+            _p.interpEnabled = v;
+            if (v) _p.superResolution = false;
           }),
         ),
         SwitchListTile(

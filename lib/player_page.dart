@@ -2563,18 +2563,18 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
           _panelDivider(),
           _panelSectionLabel('插帧与超分'),
           _panelRow(
-            icon: Icons.slow_motion_video,
-            title: '插帧 2×',
-            trailing: _interpOn ? '开' : '关',
-            active: _interpOn,
-            onTap: () => unawaited(_setInterpolation(!_interpOn)),
-          ),
-          _panelRow(
             icon: Icons.auto_awesome_outlined,
             title: '超分辨率（Anime4K）',
             trailing: _p.superResolution ? '开' : '关',
             active: _p.superResolution,
             onTap: () => unawaited(_setSuperResolution(!_p.superResolution)),
+          ),
+          _panelRow(
+            icon: Icons.slow_motion_video,
+            title: '插帧 2×',
+            trailing: _interpOn ? '开' : '关',
+            active: _interpOn,
+            onTap: () => unawaited(_setInterpolation(!_interpOn)),
           ),
           _panelRow(
             icon: Icons.crop_free,
