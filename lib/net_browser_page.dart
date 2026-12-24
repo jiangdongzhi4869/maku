@@ -614,6 +614,9 @@ class _NetBrowserPageState extends State<NetBrowserPage> {
           sizeBytes: v.size,
           width: 0,
           height: 0,
+          sourceType: _src.type,
+          sourceId: _src.id,
+          sourcePath: v.path,
         ));
         if (v.path == target.path) targetUrl = url;
       }

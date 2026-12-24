@@ -19,7 +19,7 @@ latency badge, and an independent subtitle layer while interpolating).
 ### Library
 - Local video library from MediaStore: list view, grid view and folder view (2×2 folder covers)
 - Search, sorting (name, recently played, duration, size), favorites and a "favorites only" filter
-- Continue-watching row on the home page with watched / total time labels
+- Unified 播放历史 (playback history) row on the home page mixing local videos with network playbacks (direct link / IPTV / WebDAV / FTP / SMB) by time; tap to resume or replay, long-press to remove; VOD shows watched / total time while live streams only record recent watches (WebDAV / FTP / SMB resolve playback URLs from the saved network source and relative path, keeping credentials out of history)
 - Video thumbnails with selectable strategy: first frame / frame at a position / hybrid (smart), plus
   the thumbnail position (0–100 %)
 - Long-press a video to see its full file name, details and delete it
@@ -96,7 +96,7 @@ Each gesture can be disabled in Settings → Gestures.
   `Pictures/Maku`, and shows a Reex-style thumbnail card that slides in from the left for about a second
 - mpv stats overlay (general / frame timing / input cache)
 - Playback history memory: position, volume, brightness, speed, subtitle track, audio track and
-  delays can each be restored
+  delays can each be restored (for local and network VOD)
 
 ### Screenshot manager
 - Settings → Screenshots: shows the storage path (`/storage/emulated/0/Pictures/Maku`), a thumbnail

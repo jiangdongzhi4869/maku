@@ -224,6 +224,14 @@ class HistoryEntry {
     this.subDelay,
     this.audioDelay,
     this.updatedAt = 0,
+    this.title = '',
+    this.kind = '',
+    this.sourceId = '',
+    this.relPath = '',
+    this.url = '',
+    this.userAgent = '',
+    this.referrer = '',
+    this.duration = 0,
   });
 
   double position;
@@ -237,6 +245,21 @@ class HistoryEntry {
   double? audioDelay;
   int updatedAt;
 
+  // Network playback metadata (empty for local library videos):
+  // kind = 'direct' | 'iptv' | 'webdav' | 'ftp' | 'smb'. Resolved URLs for
+  // saved-network-source playback can contain credentials, so only the
+  // source id + relative path are stored for those; direct/IPTV store url.
+  String title;
+  String kind;
+  String sourceId;
+  String relPath;
+  String url;
+  String userAgent;
+  String referrer;
+  double duration;
+
+  bool get isNetwork => kind.isNotEmpty;
+
   Map<String, Object?> toJson() => {
         'position': position,
         'volume': volume,
@@ -248,6 +271,16 @@ class HistoryEntry {
         'subDelay': subDelay,
         'audioDelay': audioDelay,
         'updatedAt': updatedAt,
+        if (kind.isNotEmpty) ...{
+          'title': title,
+          'kind': kind,
+          'sourceId': sourceId,
+          'relPath': relPath,
+          'url': url,
+          'userAgent': userAgent,
+          'referrer': referrer,
+          'duration': duration,
+        },
       };
 
   factory HistoryEntry.fromJson(Map<String, Object?> j) => HistoryEntry(
@@ -261,6 +294,14 @@ class HistoryEntry {
         subDelay: (j['subDelay'] as num?)?.toDouble(),
         audioDelay: (j['audioDelay'] as num?)?.toDouble(),
         updatedAt: (j['updatedAt'] as num?)?.toInt() ?? 0,
+        title: j['title'] as String? ?? '',
+        kind: j['kind'] as String? ?? '',
+        sourceId: j['sourceId'] as String? ?? '',
+        relPath: j['relPath'] as String? ?? '',
+        url: j['url'] as String? ?? '',
+        userAgent: j['userAgent'] as String? ?? '',
+        referrer: j['referrer'] as String? ?? '',
+        duration: (j['duration'] as num?)?.toDouble() ?? 0,
       );
 }
 
@@ -359,6 +400,7 @@ class MakuStore {
   final PlayerSettings player = PlayerSettings();
   final LibrarySettings library = LibrarySettings();
   final Map<String, HistoryEntry> history = {};
+  final Map<String, HistoryEntry> networkHistory = {};
   final List<NetworkSource> networkSources = [];
 
   /// App theme mode: 'system' (follow system light/dark), 'light' or 'dark'.
@@ -396,6 +438,19 @@ class MakuStore {
       }
     } catch (_) {}
     try {
+      final raw = await MakuMpv.instance.storageGet('networkHistory');
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, Object?>) {
+          decoded.forEach((key, value) {
+            if (value is Map<String, Object?>) {
+              networkHistory[key] = HistoryEntry.fromJson(value);
+            }
+          });
+        }
+      }
+    } catch (_) {}
+    try {
       final raw = await MakuMpv.instance.storageGet('library');
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw);
@@ -419,6 +474,7 @@ class MakuStore {
       featureBannerDismissed =
           await MakuMpv.instance.storageGet('featureBannerDismissed') == '1';
     } catch (_) {}
+    await _pruneNetworkHistory();
     _loaded = true;
   }
 
@@ -480,13 +536,64 @@ class MakuStore {
 
   Future<void> clearHistory() async {
     history.clear();
+    networkHistory.clear();
     await _persistHistory();
+    await _persistNetworkHistory();
+  }
+
+  Future<void> saveNetworkHistory(String key, HistoryEntry entry) async {
+    entry.updatedAt = DateTime.now().millisecondsSinceEpoch;
+    networkHistory[key] = entry;
+    if (networkHistory.length > 100) {
+      final ordered = networkHistory.entries.toList()
+        ..sort((a, b) => b.value.updatedAt.compareTo(a.value.updatedAt));
+      networkHistory
+        ..clear()
+        ..addEntries(ordered.take(100));
+    }
+    await _persistNetworkHistory();
+  }
+
+  Future<void> removeNetworkHistory(String key) async {
+    networkHistory.remove(key);
+    await _persistNetworkHistory();
+  }
+
+  /// Drops saved-source history whose NetworkSource was deleted or changed
+  /// protocol, so every displayed network record can still be resolved.
+  Future<void> removeNetworkHistoryForSource(String sourceId) async {
+    final before = networkHistory.length;
+    networkHistory.removeWhere((_, e) =>
+        _isSourceBackedKind(e.kind) && e.sourceId == sourceId);
+    if (networkHistory.length != before) await _persistNetworkHistory();
+  }
+
+  Future<void> pruneNetworkHistory() => _pruneNetworkHistory();
+
+  static bool _isSourceBackedKind(String kind) =>
+      kind == 'webdav' || kind == 'ftp' || kind == 'smb';
+
+  Future<void> _pruneNetworkHistory() async {
+    final before = networkHistory.length;
+    networkHistory.removeWhere((_, e) {
+      if (!_isSourceBackedKind(e.kind)) return false;
+      return !networkSources.any((s) => s.id == e.sourceId && s.type == e.kind);
+    });
+    if (networkHistory.length != before) await _persistNetworkHistory();
   }
 
   Future<void> _persistHistory() async {
     try {
       final encoded = history.map((key, value) => MapEntry(key, value.toJson()));
       await MakuMpv.instance.storageSet('history', jsonEncode(encoded));
+    } catch (_) {}
+  }
+
+  Future<void> _persistNetworkHistory() async {
+    try {
+      final encoded =
+          networkHistory.map((key, value) => MapEntry(key, value.toJson()));
+      await MakuMpv.instance.storageSet('networkHistory', jsonEncode(encoded));
     } catch (_) {}
   }
 }

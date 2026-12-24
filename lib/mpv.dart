@@ -13,6 +13,9 @@ class VideoItem {
     required this.height,
     this.userAgent = '',
     this.referrer = '',
+    this.sourceType = '',
+    this.sourceId = '',
+    this.sourcePath = '',
   });
 
   final String path;
@@ -25,6 +28,15 @@ class VideoItem {
   /// Optional HTTP User-Agent / Referer overrides (e.g. from IPTV playlists).
   final String userAgent;
   final String referrer;
+
+  /// Playback origin for network history: '' for local files, otherwise
+  /// 'direct' | 'iptv' | 'webdav' | 'ftp' | 'smb'. [sourceId] points at a
+  /// saved NetworkSource and [sourcePath] is the path relative to that source
+  /// (network source URLs may embed credentials, so history never stores the
+  /// resolved URL for them).
+  final String sourceType;
+  final String sourceId;
+  final String sourcePath;
 
   factory VideoItem.fromMap(Map<Object?, Object?> m) => VideoItem(
         path: (m['path'] as String?) ?? '',

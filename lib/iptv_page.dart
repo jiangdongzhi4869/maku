@@ -214,6 +214,8 @@ class _IptvPageState extends State<IptvPage> {
           height: 0,
           userAgent: c.userAgent,
           referrer: c.referrer,
+          sourceType: 'iptv',
+          sourceId: widget.source.id,
         ),
     ];
     await Navigator.of(context).push(

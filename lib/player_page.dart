@@ -848,12 +848,40 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     return null;
   }
 
-  /// Network URLs / streams are not written to playback history.
   bool get _isNetworkPath => _currentPath.contains('://');
 
+  /// Network origin of [v]: '' for local files, otherwise direct / iptv /
+  /// webdav / ftp / smb. Legacy callers without metadata fall back to direct
+  /// for URL-like paths.
+  String _networkKindOf(VideoItem v) {
+    if (v.sourceType.isNotEmpty) return v.sourceType;
+    return v.path.contains('://') ? 'direct' : '';
+  }
+
+  String? _networkHistoryKeyOf(VideoItem v) {
+    final kind = _networkKindOf(v);
+    if (kind.isEmpty) return null;
+    switch (kind) {
+      case 'webdav':
+      case 'ftp':
+      case 'smb':
+        if (v.sourceId.isEmpty || v.sourcePath.isEmpty) return null;
+        return '$kind:${v.sourceId}:${v.sourcePath}';
+      case 'iptv':
+        return 'iptv:${v.sourceId}:${v.path}';
+      default:
+        return '$kind:${v.path}';
+    }
+  }
+
+  bool get _isNetworkItem => _networkKindOf(_current).isNotEmpty;
+
   void _saveState() {
-    if (_isNetworkPath) return;
-    if (!_fileLoaded || _duration <= 0) return;
+    if (!_fileLoaded) return;
+    final isNet = _isNetworkItem;
+    // Local files need a known duration (as before); live network streams
+    // may report no duration yet are still recorded as recently played.
+    if (!isNet && _duration <= 0) return;
     Track? selectedSub;
     for (final t in _tracks) {
       if (t.type == 'sub' && t.selected) {
@@ -862,33 +890,52 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
       }
     }
     final ext = (selectedSub != null && selectedSub.external) ? _externalSubPath : null;
-    MakuStore.instance.saveHistory(
-      _currentPath,
-      HistoryEntry(
-        position: _position,
-        volume: _volume,
-        speed: _speed,
-        brightness: _brightness,
-        subtitleTrackId: selectedSub?.id,
-        audioTrackId: _selectedTrackId('audio'),
-        externalSubPath: ext,
-        subDelay: _subDelay,
-        audioDelay: _audioDelay,
-      ),
+    final entry = HistoryEntry(
+      position: _duration > 0 ? _position : 0,
+      volume: _volume,
+      speed: _speed,
+      brightness: _brightness,
+      subtitleTrackId: selectedSub?.id,
+      audioTrackId: _selectedTrackId('audio'),
+      externalSubPath: ext,
+      subDelay: _subDelay,
+      audioDelay: _audioDelay,
     );
+    if (isNet) {
+      final key = _networkHistoryKeyOf(_current);
+      if (key == null) return;
+      final kind = _networkKindOf(_current);
+      entry
+        ..title = _currentTitle
+        ..kind = kind
+        ..sourceId = _current.sourceId
+        ..relPath = _current.sourcePath
+        ..url = (kind == 'direct' || kind == 'iptv') ? _currentPath : ''
+        ..userAgent = _current.userAgent
+        ..referrer = _current.referrer
+        ..duration = _duration > 0 ? _duration : 0;
+      MakuStore.instance.saveNetworkHistory(key, entry);
+    } else {
+      MakuStore.instance.saveHistory(_currentPath, entry);
+    }
   }
 
   Future<void> _restoreState() async {
-    if (_isNetworkPath) return;
+    final isNet = _isNetworkItem;
     final path = _currentPath;
-    final entry = MakuStore.instance.history[path];
+    final key = isNet ? _networkHistoryKeyOf(_current) : null;
+    final entry = isNet
+        ? (key == null ? null : MakuStore.instance.networkHistory[key])
+        : MakuStore.instance.history[path];
     if (entry == null) return;
     final s = MakuStore.instance.settings;
     await Future<void>.delayed(const Duration(milliseconds: 400));
     if (!mounted || _currentPath != path) return;
     if (s.restorePosition &&
         entry.position > 1 &&
-        (_duration <= 0 || entry.position < _duration - 5)) {
+        (isNet
+            ? (_duration > 0 && entry.position < _duration - 5)
+            : (_duration <= 0 || entry.position < _duration - 5))) {
       _position = entry.position;
       await MakuMpv.instance.seek(entry.position);
       _showOsd('恢复进度 ${formatDuration(Duration(milliseconds: (entry.position * 1000).round()))}');

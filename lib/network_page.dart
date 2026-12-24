@@ -135,6 +135,7 @@ class _NetworkPageState extends State<NetworkPage> {
               sizeBytes: 0,
               width: 0,
               height: 0,
+              sourceType: 'direct',
             ),
           ],
         ),
@@ -168,6 +169,7 @@ class _NetworkPageState extends State<NetworkPage> {
     if (ok != true) return;
     MakuStore.instance.networkSources.removeWhere((x) => x.id == s.id);
     await MakuStore.instance.saveNetwork();
+    await MakuStore.instance.removeNetworkHistoryForSource(s.id);
     if (mounted) setState(() {});
   }
 
@@ -189,6 +191,7 @@ class _NetworkPageState extends State<NetworkPage> {
       list.add(src);
     }
     await MakuStore.instance.saveNetwork();
+    await MakuStore.instance.pruneNetworkHistory();
     if (mounted) setState(() {});
   }
 

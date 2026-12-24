@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'format.dart';
 import 'mpv.dart';
+import 'net_browser_page.dart';
 import 'network_page.dart';
 import 'player_page.dart';
 import 'settings_page.dart';
@@ -170,6 +171,25 @@ const Map<String, String> _kSortLabels = {
   'duration': '时长',
   'size': '大小',
 };
+
+/// One entry in the unified Home playback-history strip: either a local
+/// library video or a recorded network playback.
+class _RecentEntry {
+  _RecentEntry.local(VideoItem v, this.updatedAt)
+      : video = v,
+        networkKey = null,
+        network = null;
+  _RecentEntry.network(String key, HistoryEntry entry)
+      : video = null,
+        networkKey = key,
+        network = entry,
+        updatedAt = entry.updatedAt;
+
+  final VideoItem? video;
+  final String? networkKey;
+  final HistoryEntry? network;
+  final int updatedAt;
+}
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -754,7 +774,8 @@ class _HomePageState extends State<HomePage> {
         },
       );
     }
-    final recent = _query.trim().isEmpty ? _recentVideos(videos) : const <VideoItem>[];
+    final recent =
+        _query.trim().isEmpty ? _recentHistory(videos) : const <_RecentEntry>[];
     final grid = _lib.viewMode == 'grid';
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1163,7 +1184,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _buildRecentSection(BuildContext context, List<VideoItem> recent, List<VideoItem> all) {
+  Widget _buildRecentSection(BuildContext context, List<_RecentEntry> recent, List<VideoItem> all) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1171,9 +1192,9 @@ class _HomePageState extends State<HomePage> {
           padding: const EdgeInsets.fromLTRB(18, 2, 18, 10),
           child: Row(
             children: [
-              Text('继续观看', style: TextStyle(color: MakuColors.text(context), fontSize: 15, fontWeight: FontWeight.w700)),
+              Text('播放历史', style: TextStyle(color: MakuColors.text(context), fontSize: 15, fontWeight: FontWeight.w700)),
               const Spacer(),
-              Text('${recent.length} 部', style: TextStyle(color: MakuColors.muted(context), fontSize: 11)),
+              Text('${recent.length} 条', style: TextStyle(color: MakuColors.muted(context), fontSize: 11)),
             ],
           ),
         ),
@@ -1184,7 +1205,13 @@ class _HomePageState extends State<HomePage> {
             padding: const EdgeInsets.symmetric(horizontal: 18),
             itemCount: recent.length,
             separatorBuilder: (context, index) => const SizedBox(width: 12),
-            itemBuilder: (context, index) => _recentCard(context, recent[index], all),
+            itemBuilder: (context, index) {
+              final item = recent[index];
+              if (item.video != null) {
+                return _recentCard(context, item.video!, all);
+              }
+              return _networkRecentCard(context, item.networkKey!, item.network!);
+            },
           ),
         ),
         const SizedBox(height: 2),
@@ -1271,6 +1298,151 @@ class _HomePageState extends State<HomePage> {
                   '${(frac * 100).round()}%',
                   style: TextStyle(color: MakuColors.muted(context), fontSize: 9, fontFeatures: const [FontFeature.tabularFigures()]),
                 ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+
+  IconData _networkKindIcon(String kind) => switch (kind) {
+        'direct' => Icons.link,
+        'iptv' => Icons.live_tv_outlined,
+        'webdav' => Icons.cloud_outlined,
+        'ftp' => Icons.dns_outlined,
+        'smb' => Icons.lan_outlined,
+        _ => Icons.public,
+      };
+
+  String _networkKindLabel(String kind) => switch (kind) {
+        'direct' => '直链',
+        'iptv' => 'IPTV',
+        'webdav' => 'WebDAV',
+        'ftp' => 'FTP',
+        'smb' => 'SMB',
+        _ => '网络',
+      };
+
+  List<Color> _networkKindColors(String kind) => switch (kind) {
+        'webdav' => const [Color(0xFF2A9486), Color(0xFF67C9B8)],
+        'ftp' => const [Color(0xFFBD713A), Color(0xFFEBA561)],
+        'iptv' => const [Color(0xFFB3477E), Color(0xFFE77CA6)],
+        'smb' => const [Color(0xFF4E5FC9), Color(0xFF8896F0)],
+        _ => const [Color(0xFF5868D4), Color(0xFF8796F2)],
+      };
+
+  Widget _networkRecentCard(BuildContext context, String key, HistoryEntry entry) {
+    final kindLabel = _networkKindLabel(entry.kind);
+    final total = entry.duration > 0 ? entry.duration.floor() : 0;
+    final watched = entry.position.floor().clamp(0, total > 0 ? total : 1 << 30);
+    final frac = total > 0 ? (watched / total).clamp(0.0, 1.0) : 0.0;
+    final title = entry.title.isNotEmpty
+        ? entry.title
+        : (entry.url.isNotEmpty ? urlDisplayName(entry.url) : kindLabel);
+    final timeText = total > 0
+        ? '${formatDuration(Duration(seconds: watched))} / ${formatDuration(Duration(seconds: total))}'
+        : kindLabel;
+    final rightText = total > 0
+        ? '${(frac * 100).round()}%'
+        : (entry.kind == 'iptv' ? '直播' : '');
+    return SizedBox(
+      width: 100,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _openNetworkHistory(key, entry),
+        onLongPress: () => _removeNetworkRecent(key),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 100,
+              height: 100 * 9 / 16,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(11),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: _networkKindColors(entry.kind),
+                        ),
+                      ),
+                    ),
+                    Center(
+                      child: Icon(
+                        _networkKindIcon(entry.kind),
+                        color: Colors.white.withValues(alpha: 0.92),
+                        size: 22,
+                      ),
+                    ),
+                    Positioned(
+                      left: 7,
+                      top: 6,
+                      child: Text(
+                        kindLabel,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.9),
+                          fontSize: 8.5,
+                          fontWeight: FontWeight.w700,
+                          height: 1.1,
+                        ),
+                      ),
+                    ),
+                    if (frac > 0)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: SizedBox(
+                          height: 3,
+                          child: Stack(
+                            children: [
+                              ColoredBox(color: Colors.white.withValues(alpha: 0.22)),
+                              FractionallySizedBox(
+                                alignment: Alignment.centerLeft,
+                                widthFactor: frac,
+                                child: const ColoredBox(color: Color(0xFFD7DBFF)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: MakuColors.text(context), fontSize: 10.5, fontWeight: FontWeight.w600, height: 1.3),
+            ),
+            const SizedBox(height: 2),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    timeText,
+                    maxLines: 1,
+                    overflow: TextOverflow.clip,
+                    softWrap: false,
+                    style: TextStyle(color: MakuColors.accentStrong(context), fontSize: 9, fontWeight: FontWeight.w600, fontFeatures: const [FontFeature.tabularFigures()]),
+                  ),
+                ),
+                if (rightText.isNotEmpty) ...[
+                  const SizedBox(width: 4),
+                  Text(
+                    rightText,
+                    style: TextStyle(color: MakuColors.muted(context), fontSize: 9, fontFeatures: const [FontFeature.tabularFigures()]),
+                  ),
+                ],
               ],
             ),
           ],
@@ -1377,22 +1549,144 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// Recently played videos (newest first) that still exist in [videos].
-  List<VideoItem> _recentVideos(List<VideoItem> videos) {
+  /// Unified playback history (newest first): local library videos that
+  /// still exist plus network playbacks that can still be resolved.
+  List<_RecentEntry> _recentHistory(List<VideoItem> videos) {
     final byPath = {for (final v in videos) v.path: v};
-    final entries = MakuStore.instance.history.entries
-        .where((e) =>
-            (e.value.updatedAt > 0 || e.value.position > 1) &&
-            byPath.containsKey(e.key))
-        .toList()
-      ..sort((a, b) => b.value.updatedAt.compareTo(a.value.updatedAt));
-    return [for (final e in entries.take(12)) byPath[e.key]!];
+    final items = <_RecentEntry>[];
+    for (final e in MakuStore.instance.history.entries) {
+      if (e.value.updatedAt <= 0 && e.value.position <= 1) continue;
+      final v = byPath[e.key];
+      if (v == null) continue;
+      items.add(_RecentEntry.local(v, e.value.updatedAt));
+    }
+    for (final e in MakuStore.instance.networkHistory.entries) {
+      if (e.value.updatedAt <= 0 || !_networkEntryResolvable(e.value)) continue;
+      items.add(_RecentEntry.network(e.key, e.value));
+    }
+    items.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return items.take(12).toList();
+  }
+
+  bool _networkEntryResolvable(HistoryEntry e) {
+    switch (e.kind) {
+      case 'direct':
+      case 'iptv':
+        return e.url.trim().isNotEmpty;
+      case 'webdav':
+      case 'ftp':
+      case 'smb':
+        return e.sourceId.isNotEmpty &&
+            e.relPath.isNotEmpty &&
+            MakuStore.instance.networkSources
+                .any((s) => s.id == e.sourceId && s.type == e.kind);
+      default:
+        return false;
+    }
   }
 
   Future<void> _removeRecent(String path) async {
     await MakuStore.instance.removeHistory(path);
     if (mounted) setState(() {});
   }
+
+  Future<void> _removeNetworkRecent(String key) async {
+    await MakuStore.instance.removeNetworkHistory(key);
+    if (mounted) setState(() {});
+  }
+
+  /// Resolves and replays a network history entry using the saved source's
+  /// current credentials/address (for WebDAV/FTP/SMB) so old credentials or
+  /// expired resolved URLs never break replay.
+  Future<void> _openNetworkHistory(String key, HistoryEntry e) async {
+    final messenger = ScaffoldMessenger.of(context);
+    NetworkSource? source;
+    if (e.kind == 'webdav' || e.kind == 'ftp' || e.kind == 'smb') {
+      for (final s in MakuStore.instance.networkSources) {
+        if (s.id == e.sourceId && s.type == e.kind) {
+          source = s;
+          break;
+        }
+      }
+      if (source == null) {
+        await MakuStore.instance.removeNetworkHistory(key);
+        if (!mounted) return;
+        setState(() {});
+        messenger.showSnackBar(
+          const SnackBar(content: Text('来源已不存在，已移除这条历史记录')),
+        );
+        return;
+      }
+    }
+    String url;
+    try {
+      if (e.kind == 'webdav') {
+        url = WebDavClient(
+          source!.url,
+          username: source.username,
+          password: source.password,
+        ).playUrl(e.relPath);
+      } else if (e.kind == 'ftp') {
+        url = ftpPlayUrl(source!, e.relPath);
+      } else if (e.kind == 'smb') {
+        url = await MakuMpv.instance.smbPlayUrl(
+          url: source!.url,
+          username: source.username,
+          password: source.password,
+          path: e.relPath,
+        );
+      } else {
+        url = e.url;
+      }
+    } catch (err) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text('无法播放：$err')));
+      }
+      return;
+    }
+    if (url.isEmpty) {
+      if (mounted) {
+        messenger.showSnackBar(const SnackBar(content: Text('无法播放：网络地址为空')));
+      }
+      return;
+    }
+    if (isLocalNetworkUrl(url) &&
+        !await MakuMpv.instance.ensureLocalNetworkAccess()) {
+      if (mounted) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('需要「本地网络」权限才能播放这条网络记录，请在系统设置中允许后重试')),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    final title = e.title.isNotEmpty ? e.title : urlDisplayName(url);
+    final item = VideoItem(
+      path: url,
+      name: title,
+      durationMs: 0,
+      sizeBytes: 0,
+      width: 0,
+      height: 0,
+      userAgent: e.userAgent,
+      referrer: e.referrer,
+      sourceType: e.kind,
+      sourceId: e.sourceId,
+      sourcePath: e.relPath,
+    );
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PlayerPage(path: url, title: title, playlist: [item]),
+      ),
+    );
+    if (e.kind == 'smb') {
+      try {
+        await MakuMpv.instance.smbClear();
+      } catch (_) {}
+    }
+    if (mounted) setState(() {});
+  }
+
 
   /// Long-press dialog: full filename, playback info and a delete action.
   Future<void> _showVideoInfo(VideoItem v) async {
