@@ -131,11 +131,12 @@ Each gesture can be disabled in Settings → Gestures.
 
 ## Privacy
 Maku has no ads, analytics, tracking or crash reporting and no server of its own. It has no account
-system and collects no personal data. All data stays on the device: settings, history, favorites and
-network-source URLs/credentials in the app-private SharedPreferences (`shared_prefs/maku.xml`;
-network sources are encrypted at rest with an Android Keystore AES-GCM key and Android backup is
-disabled), thumbnails
-in `cacheDir/thumbnails`, subtitle copies in `cacheDir/subs`, fonts / shaders / CA bundle in app
+system and collects no personal data. All data stays on the device: settings, playback history
+(including network records), favorites and network-source URLs/credentials in the app-private
+SharedPreferences (`shared_prefs/maku.xml`; network sources and network playback history are
+encrypted at rest with an Android Keystore AES-GCM key and Android backup is disabled), local
+video thumbnails in `cacheDir/thumbnails`, network history thumbnails in `files/history_thumbs`,
+subtitle copies in `cacheDir/subs`, fonts / shaders / CA bundle in app
 files, and screenshots in `Pictures/Maku`. Network access only happens when you play a link or
 connect to a source you configured. Uninstalling the app removes app-private data, but gallery
 screenshots remain until you delete them. See About → Privacy & permissions inside the app for details.

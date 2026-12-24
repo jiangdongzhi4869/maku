@@ -11,9 +11,10 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Encrypts sensitive preference values (network source URLs and passwords)
- * with an AES-GCM key held in the Android Keystore, so the on-disk
- * SharedPreferences XML never contains plaintext credentials.
+ * Encrypts sensitive preference values (network source URLs/passwords and
+ * network playback history URLs) with an AES-GCM key held in the Android
+ * Keystore, so the on-disk SharedPreferences XML never contains plaintext
+ * credentials or playback URLs.
  */
 object SecretStore {
     private const val TAG = "maku-secret"

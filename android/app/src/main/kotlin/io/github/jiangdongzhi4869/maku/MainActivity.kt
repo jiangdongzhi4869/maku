@@ -67,6 +67,10 @@ class MainActivity : FlutterActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("maku", MODE_PRIVATE) }
 
+    /** Network source credentials and network history URLs are encrypted at rest. */
+    private fun isEncryptedPrefKey(key: String): Boolean =
+        key == "network" || key == "networkHistory"
+
     // Brightness: a window-level override on the player window only, as a
     // user-facing percentage (0..100). System brightness, auto-brightness mode
     // and WRITE_SETTINGS are never touched; the override disappears with the
@@ -395,11 +399,11 @@ class MainActivity : FlutterActivity() {
                 "storageGet" -> {
                     val key = call.argument<String>("key") ?: ""
                     val raw = prefs.getString(key, null)
-                    if (key == "network" && raw != null) {
+                    if (isEncryptedPrefKey(key) && raw != null) {
                         if (SecretStore.isEncrypted(raw)) {
                             result.success(SecretStore.decrypt(raw) ?: raw)
                         } else {
-                            // Migrate legacy plaintext network JSON to encrypted-at-rest.
+                            // Migrate legacy plaintext network/history JSON to encrypted-at-rest.
                             if (raw.isNotEmpty()) {
                                 SecretStore.encrypt(raw)?.let { enc ->
                                     prefs.edit().putString(key, enc).apply()
@@ -414,7 +418,7 @@ class MainActivity : FlutterActivity() {
                 "storageSet" -> {
                     val key = call.argument<String>("key") ?: ""
                     val value = call.argument<String>("value")
-                    val stored = if (key == "network" && value != null) {
+                    val stored = if (isEncryptedPrefKey(key) && value != null) {
                         SecretStore.encrypt(value) ?: value
                     } else {
                         value

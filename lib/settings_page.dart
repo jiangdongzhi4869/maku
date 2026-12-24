@@ -1484,54 +1484,40 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
   }
 }
 
-/// Third-level page under 关于: privacy policy, permission usage, local data
-/// storage and network behaviour.
+/// Third-level page under 关于: compact privacy / permission / data summary.
 class _PermissionsPage extends StatelessWidget {
   const _PermissionsPage();
 
-  static const List<(IconData, String, String)> _permissions = [
+  static const List<(IconData, String, String, String)> _permissions = [
     (
-      Icons.video_library_outlined,
-      '读取视频（READ_MEDIA_VIDEO）',
-      '用于扫描并列出本机存储中的视频文件。首次进入首页时申请；拒绝后无法显示本地视频，可随时在系统设置中重新授权。',
+      Icons.smart_display_outlined,
+      '读取视频',
+      '扫描并列出本机存储中的视频文件',
+      '按需',
     ),
     (
       Icons.folder_open_outlined,
-      '所有文件访问权限',
-      '对应系统权限 MANAGE_EXTERNAL_STORAGE。仅在你打开「显示隐藏视频（.nomedia 目录、隐藏文件）」开关时才会跳转申请：系统默认不会把带 .nomedia 的文件夹、以 . 开头的隐藏文件（例如回收站里的 .trashed-… 视频）列给应用，需要该权限直接遍历存储才能找到它们。不打开该开关则不会申请。',
+      '所有文件访问',
+      '仅在开启「显示隐藏视频」时用于扫描 .nomedia 与点文件',
+      '可选',
     ),
     (
-      Icons.lan_outlined,
-      '网络访问（INTERNET）',
-      '用于播放网络视频直链、IPTV 播放列表，以及连接你自行添加的 SMB / FTP / WebDAV 网络源。网络请求只发往你指定的地址，Maku 不会上传本地视频或个人数据。',
+      Icons.picture_in_picture_alt_outlined,
+      '画中画',
+      '把视频缩到桌面小窗继续播放',
+      '可选',
     ),
     (
       Icons.wifi_tethering_outlined,
-      '本地网络（ACCESS_LOCAL_NETWORK）',
-      'Android 17 起访问局域网设备需要单独授权。仅在你打开 SMB / WebDAV / FTP / IPTV 等网络源或播放局域网视频地址时申请；只用于连接你指定的局域网设备，不用于扫描或发现设备。',
-    ),
-  ];
-
-  static const List<(IconData, String, String)> _storageEntries = [
-    (
-      Icons.history,
-      '播放记录、收藏与设置',
-      '保存在应用私有目录的本地偏好文件（shared_prefs/maku.xml）中，包括每个视频的播放进度、收藏列表和各项设置；网络源的地址与账号信息整体使用 Android Keystore 的 AES-GCM 密钥加密后保存，应用已关闭系统备份以免随备份外流。只保存在本机，卸载应用即会清除。',
+      '本地网络',
+      '访问同一局域网中的 SMB / WebDAV / FTP / IPTV 及局域网直链',
+      '按需',
     ),
     (
-      Icons.image_outlined,
-      '缩略图缓存',
-      '按需生成的缩略图以 JPEG 保存在应用缓存目录（cacheDir/thumbnails），最长边不超过 480 像素。仅用于视频列表显示，可随系统清理缓存或卸载应用清除，不会上传。',
-    ),
-    (
-      Icons.subtitles_outlined,
-      '外挂字幕副本',
-      '通过系统文件选择器手动选择字幕后，会复制一份到应用缓存目录（cacheDir/subs）供播放器读取。',
-    ),
-    (
-      Icons.photo_camera_outlined,
-      '播放器截图',
-      '只有在你主动点击截图时才会生成，并保存到相册的 Pictures/Maku 目录。截图不会上传；卸载应用不会删除相册中的截图，可在「设置 → 截图」中查看、预览并长按多选删除，也可以直接在系统相册中删除。',
+      Icons.language_outlined,
+      '网络访问',
+      '仅播放网络直链或连接你配置的网络源时访问网络（INTERNET）',
+      '按需',
     ),
   ];
 
@@ -1549,50 +1535,64 @@ class _PermissionsPage extends StatelessWidget {
     ),
   ];
 
-  Widget _heading(BuildContext context, String title) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
-      child: Text(
-        title,
-        style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary),
+  Widget _chip(BuildContext context, String label) {
+    final dark = MakuColors.isDark(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: dark ? const Color(0xFF1D3328) : const Color(0xFFE1F0E4),
+        borderRadius: BorderRadius.circular(9),
       ),
-    );
-  }
-
-  Widget _paragraphCard(BuildContext context, List<String> blocks) {
-    final style = Theme.of(context).textTheme.bodyMedium?.copyWith(height: 1.5);
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var i = 0; i < blocks.length; i++) ...[
-              if (i > 0) const SizedBox(height: 10),
-              Text(blocks[i], style: style),
-            ],
-          ],
+      child: Text(
+        label,
+        style: TextStyle(
+          color: dark ? const Color(0xFF9ADFB0) : const Color(0xFF2E7D4F),
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
+          height: 1.1,
         ),
       ),
     );
   }
 
-  Widget _tileCard(List<(IconData, String, String)> entries, {bool showLeading = true}) {
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      child: Column(
+  Widget _permissionRow(
+    BuildContext context,
+    (IconData, String, String, String) entry,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          for (final entry in entries) ...[
-            ListTile(
-              leading: showLeading ? Icon(entry.$1) : null,
-              title: Text(entry.$2),
-              subtitle: Text(entry.$3),
+          MakuIconBadge(entry.$1, size: 32),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  entry.$2,
+                  style: TextStyle(
+                    color: MakuColors.text(context),
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    height: 1.25,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  entry.$3,
+                  style: TextStyle(
+                    color: MakuColors.muted(context),
+                    fontSize: 11,
+                    height: 1.4,
+                  ),
+                ),
+              ],
             ),
-            if (entry != entries.last) const Divider(height: 1),
-          ],
+          ),
+          const SizedBox(width: 10),
+          _chip(context, entry.$4),
         ],
       ),
     );
@@ -1600,76 +1600,184 @@ class _PermissionsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final componentStyle = theme.textTheme.bodyMedium?.copyWith(height: 1.5);
+    final cardShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(18),
+      side: BorderSide(color: MakuColors.outline(context)),
+    );
     return Scaffold(
-      appBar: AppBar(title: const Text('隐私与权限')),
+      backgroundColor: MakuColors.pageBg(context),
+      appBar: AppBar(
+        title: const Text('隐私与权限'),
+        backgroundColor: MakuColors.pageBg(context),
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+      ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
-            child: Text(
-              'Maku 是一款开源、本地优先的 Android 视频播放器。本页说明 Maku 会申请哪些系统权限、如何存储数据，以及在什么情况下访问网络。\n\n更新日期：2026 年 12 月 20 日',
-              style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant, height: 1.5),
+          Material(
+            color: MakuColors.card(context),
+            shape: cardShape,
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      MakuIconBadge(Icons.verified_user_outlined, size: 28),
+                      const SizedBox(width: 10),
+                      Text(
+                        '本地优先 · 开源透明',
+                        style: TextStyle(
+                          color: MakuColors.text(context),
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Maku 是一款开源、本地优先的 Android 视频播放器。所有播放记录、收藏、设置与网络源信息仅保存在本机，不会上传或自动同步。',
+                    style: TextStyle(
+                      color: MakuColors.textSecondary(context),
+                      fontSize: 12.5,
+                      height: 1.6,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          _heading(context, '概述'),
-          _paragraphCard(context, const [
-            'Maku 不需要注册或登录账号，不要求你提供姓名、手机号、邮箱等任何个人身份信息。',
-            '应用内不包含广告、数据统计、行为分析、推送或崩溃上报组件，不会收集设备标识符、位置、通讯录、剪贴板等个人信息。',
-            'Maku 没有自己的服务器。你的播放记录、收藏、设置和缩略图只保存在本机，不会被上传或自动同步到任何地方。',
-            'Maku 的源代码以 GPL-3.0 许可证公开在 GitHub，可自行查阅、构建和审计。',
-          ]),
-          _heading(context, '应用申请的权限'),
-          _tileCard(_permissions),
-          _heading(context, '本地数据存储'),
           Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+            padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
             child: Text(
-              '以下数据都只保存在你的设备上，Maku 不会将其发送到任何服务器：',
-              style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              '权限用途',
+              style: TextStyle(
+                color: MakuColors.muted(context),
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.2,
+              ),
             ),
           ),
-          _tileCard(_storageEntries),
-          _heading(context, '网络访问与数据传输'),
-          _paragraphCard(context, const [
-            'Maku 只在你主动使用网络功能时访问网络：播放 HTTP / HTTPS 等网络视频直链、加载 IPTV（M3U / TXT）频道列表，以及连接你在「网络」页自行添加的 SMB、FTP 或 WebDAV 服务器。',
-            '所有网络请求只发往你指定或填写的地址，不会发送到 Maku 的服务器，也不会携带本地视频列表或个人数据。',
-            '播放 SMB 视频时，应用会在本机 127.0.0.1 的随机端口启动一个临时 HTTP 代理，使用随机令牌只把当前播放列表中的文件流提供给内置播放器；离开网络浏览页后令牌会被清空，代理仅监听回环地址，不对局域网或外网开放。',
-            '网络源的地址、用户名和密码加密保存在本机应用私有目录中，仅用于连接你添加的服务器。打开外部链接（如 MiSans 许可协议、GitHub）时会交给系统浏览器处理。',
-          ]),
-          _heading(context, '第三方组件与开源许可'),
-          Card(
-            margin: EdgeInsets.zero,
+          Material(
+            color: MakuColors.card(context),
+            shape: cardShape,
             clipBehavior: Clip.antiAlias,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                  child: Text(
-                    'Maku 使用了以下开源组件与字体，它们均在本机运行，不包含数据收集或上传功能：',
-                    style: componentStyle,
+                for (var i = 0; i < _permissions.length; i++) ...[
+                  if (i > 0)
+                    Container(
+                      height: 1,
+                      margin: const EdgeInsets.only(left: 58, right: 14),
+                      color: MakuColors.outline(context),
+                    ),
+                  _permissionRow(context, _permissions[i]),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Material(
+            color: MakuColors.card(context),
+            shape: cardShape,
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.info_outline,
+                        size: 16,
+                        color: MakuColors.accentStrong(context),
+                      ),
+                      const SizedBox(width: 7),
+                      Text(
+                        '数据与网络',
+                        style: TextStyle(
+                          color: MakuColors.text(context),
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: 9),
+                  Text(
+                    '设置、播放历史、收藏与网络源保存在应用私有目录（shared_prefs/maku.xml），网络历史缩略图保存在私有文件目录（files/history_thumbs）；网络源凭据与网络历史中的地址使用 Android Keystore AES-GCM 加密，系统备份已关闭。只有播放或连接你配置的链接与网络源时才会访问网络；截图仅在你手动操作时保存到相册 Pictures/Maku。',
+                    style: TextStyle(
+                      color: MakuColors.textSecondary(context),
+                      fontSize: 12,
+                      height: 1.65,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+              childrenPadding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+              title: Text(
+                '开源组件与许可',
+                style: TextStyle(
+                  color: MakuColors.muted(context),
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
                 ),
+              ),
+              iconColor: MakuColors.muted(context),
+              collapsedIconColor: MakuColors.muted(context),
+              children: [
                 for (final c in _components)
-                  ListTile(
-                    dense: true,
-                    title: Text(c.$1),
-                    subtitle: Text(c.$2),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          c.$1,
+                          style: TextStyle(
+                            color: MakuColors.text(context),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          c.$2,
+                          style: TextStyle(
+                            color: MakuColors.muted(context),
+                            fontSize: 11,
+                            height: 1.45,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
               ],
             ),
           ),
-          _heading(context, '你的选择与控制'),
-          _paragraphCard(context, const [
-            '拒绝或撤回权限：权限可以随时在系统「设置 → 应用 → Maku → 权限」中管理。拒绝「读取视频」将无法显示本地视频；不开启「显示隐藏视频」时不会申请「所有文件访问权限」；拒绝「网络访问」不影响本地视频播放。',
-            '清除本地数据：在系统设置中清除 Maku 的存储空间或卸载应用，即可删除播放记录、收藏、设置、缩略图缓存和网络源信息。',
-            '管理网络源：在网络页删除对应条目，其保存在本机的地址和账号信息会一并删除。',
-            '截图：可在「设置 → 截图」中查看保存位置、预览并长按多选删除，也可以直接在系统相册中删除。',
-          ]),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+            child: Text(
+              '更新日期：2026 年 12 月 24 日 · 拒绝权限或清除应用存储可删除本地数据，卸载不会删除相册中手动保存的截图。',
+              style: TextStyle(
+                color: MakuColors.muted(context),
+                fontSize: 10.5,
+                height: 1.5,
+              ),
+            ),
+          ),
         ],
       ),
     );
