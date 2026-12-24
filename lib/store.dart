@@ -141,6 +141,10 @@ class PlayerSettings {
   /// Settings → 插帧 page and the player's 更多 sheet.
   bool interpFullSize = false;
 
+  /// 「超分辨率（Anime4K）」: built-in Anime4K v4.0.1 GLSL shader chain through
+  /// mpv's glsl-shaders. Mutually exclusive with frame interpolation 2×.
+  bool superResolution = false;
+
   /// 「显示帧率 / 延时角标」: FPS / latency chip at the right end of the
   /// player's bottom bar. Off by default.
   bool showStatsBadge = false;
@@ -168,6 +172,7 @@ class PlayerSettings {
         'fastSeek': fastSeek,
         'interpEnabled': interpEnabled,
         'interpFullSize': interpFullSize,
+        'superResolution': superResolution,
         'showStatsBadge': showStatsBadge,
         'panelOpacity': panelOpacity,
         'defaultsVersion': 2,
@@ -197,6 +202,8 @@ class PlayerSettings {
     fastSeek = j['fastSeek'] as bool? ?? fastSeek;
     interpEnabled = j['interpEnabled'] as bool? ?? interpEnabled;
     interpFullSize = j['interpFullSize'] as bool? ?? interpFullSize;
+    superResolution = j['superResolution'] as bool? ?? superResolution;
+    if (superResolution && interpEnabled) interpEnabled = false;
     showStatsBadge = j['showStatsBadge'] as bool? ?? showStatsBadge;
     panelOpacity = ((j['panelOpacity'] as num?)?.toDouble() ?? panelOpacity)
         .clamp(0.30, 1.0)

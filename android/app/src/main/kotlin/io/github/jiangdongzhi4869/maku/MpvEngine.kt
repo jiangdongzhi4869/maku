@@ -470,6 +470,33 @@ class MpvEngine(private val context: Context) {
         return out.absolutePath
     }
 
+    /**
+     * Copies the bundled Anime4K v4.0.1 fast chain shaders from Flutter assets
+     * into app-private storage and returns their paths in mpv execution order.
+     */
+    fun anime4kShaderPaths(): List<String> {
+        val names = listOf(
+            "Anime4K_Clamp_Highlights.glsl",
+            "Anime4K_Restore_CNN_M.glsl",
+            "Anime4K_Upscale_CNN_x2_M.glsl",
+            "Anime4K_AutoDownscalePre_x2.glsl",
+            "Anime4K_AutoDownscalePre_x4.glsl",
+            "Anime4K_Upscale_CNN_x2_S.glsl",
+        )
+        val dir = File(context.filesDir, "shaders/anime4k").apply { mkdirs() }
+        val paths = ArrayList<String>(names.size)
+        for (name in names) {
+            val out = File(dir, name)
+            if (!out.exists() || out.length() == 0L) {
+                context.assets.open("flutter_assets/assets/shaders/anime4k/$name").use { input ->
+                    out.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+            paths.add(out.absolutePath)
+        }
+        return paths
+    }
+
     /** Decoded video size + container rotation metadata (null until a video frame is decoded). */
     fun getVideoInfo(): Map<String, Any?>? {
         val lib = mpv ?: return null

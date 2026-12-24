@@ -32,6 +32,11 @@
   播放页底栏右侧角标显示实时帧率 / 源帧率 / 延时
   （可在「设置 → 插帧」或播放页「更多」里用「显示帧率 / 延时角标」开关开启，默认关闭，状态同步）。
   进入画中画会强制关闭插帧，退出后开关保持关闭
+- **超分辨率（内置 Anime4K）**：默认关闭；内置 Anime4K v4.0.1 GLSL 轻量链（Clamp_Highlights、
+  Restore_CNN_M、Upscale_CNN_x2_M、AutoDownscalePre_x2/x4、Upscale_CNN_x2_S），通过 mpv
+  `glsl-shaders` 加载，偏动漫向且 GPU 负载较高。与「插帧 2×」互斥（开一个自动关另一个），进入
+  画中画同样自动关闭；开启时本次播放临时使用 MediaCodec 拷贝解码（不覆盖已保存的解码方式设置）。
+  设置 → 插帧 与播放页「更多」→「插帧」同步
 - 独立字幕层（libass，复用 libmpv 导出的符号）：MKV 内嵌 ASS/SSA 字幕和手动导入的外挂字幕
   （ASS/SSA 直接使用，SRT 先转 ASS）由 Vulkan 单独绘制、不参与插帧；其余字幕（内嵌图形/内嵌 SRT、
   网络流字幕）仍由 mpv 烧录进画面
@@ -158,7 +163,7 @@ release 构建目前使用 Android debug 签名（`android/app/build.gradle.kts`
 - [x] 播放器页面布局大改（紧凑顶栏、一体式底栏、更多面板原地向下展开、行末开 / 关切换、30%–100% 共用面板透明度）
 - [x] 更改主题排版（首页 / 网络 / 设置页面改版，设置重分类为外观 / 播放 / 媒体库 / 关于；浅色 / 深色 / 跟随系统主题切换与柔和米白浅色主题）
 - [x] 音频解析选择（音轨选择与音频解码方式：自动 / FFmpeg 软解 / SPDIF 直通）
-- [ ] 引入超分辨率（与插帧不可同时开启）
+- [x] 引入超分辨率（内置 Anime4K v4.0.1 GLSL 着色器链，与 2× 插帧互斥）
 - 已取消：~~引入小黄鸭插帧（LSFG）支持外置 `Lossless.dll`~~
 - 已取消：~~报错日志软件内自显示~~
 - 已取消：~~支持自选主题颜色~~
@@ -199,6 +204,17 @@ Local changes（内置子集位于 `android/app/src/main/cpp/third_party/zerofg`
 - `README.md`：按内置子集调整构建说明
 
 修改过的 ZeroFG 文件顶部已按 `ATTRIBUTION.md` 要求加上 “From ZeroFG …, modified for Maku” 说明。
+
+### 超分辨率着色器 — Anime4K
+Anime4K — 实时动漫超分 / 降噪算法<br>
+<https://github.com/bloc97/Anime4K><br>
+Copyright (c) 2019 bloc97 与 Anime4K 贡献者<br>
+版本：`v4.0.1`（tag `v4.0.1`，commit `4029bf7`）<br>
+许可：MIT License（全文随包位于 `assets/shaders/anime4k/LICENSE.txt`）<br>
+内置未修改的 shader 文件位于 `assets/shaders/anime4k/`（Anime4K “Mode A (Fast)” 链）：
+`Anime4K_Clamp_Highlights.glsl`、`Anime4K_Restore_CNN_M.glsl`、`Anime4K_Upscale_CNN_x2_M.glsl`、
+`Anime4K_AutoDownscalePre_x2.glsl`、`Anime4K_AutoDownscalePre_x4.glsl`、
+`Anime4K_Upscale_CNN_x2_S.glsl`。
 
 ### 播放内核 — libmpv AAR
 来源：[midasvo/libmpv-android](https://github.com/midasvo/libmpv-android)（fork 自

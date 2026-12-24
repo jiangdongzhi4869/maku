@@ -531,6 +531,12 @@ class MakuMpv {
   Future<String> mirrorShaderPath() async =>
       (await channel.invokeMethod<String>('mirrorShader')) ?? '';
 
+  /// Paths of the bundled Anime4K shader chain, in mpv execution order.
+  Future<List<String>> anime4kShaderPaths() async {
+    final list = await channel.invokeMethod<List<Object?>>('anime4kShaders');
+    return list?.whereType<String>().toList() ?? const <String>[];
+  }
+
   /// Lists folders/files under [path] (relative to [url]) on an SMB share.
   Future<List<Map<Object?, Object?>>> smbList({
     required String url,

@@ -179,6 +179,9 @@ class MainActivity : FlutterActivity() {
                 "mirrorShader" -> runOnWorker(result, "mirror_shader_failed") {
                     engine.mirrorShaderPath()
                 }
+                "anime4kShaders" -> runOnWorker(result, "anime4k_shaders_failed") {
+                    engine.anime4kShaderPaths()
+                }
                 "setInterpolation" -> {
                     val enabled = call.argument<Boolean>("enabled") ?: false
                     runOnWorker(result, "interp_failed") { session.setInterpolation(enabled) }

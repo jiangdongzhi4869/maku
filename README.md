@@ -38,6 +38,12 @@ latency badge, and an independent subtitle layer while interpolating).
   interpolation is on; with it off playback stays on the zero-copy path). The bottom bar shows measured
   live FPS / source FPS / latency in a chip on its right side (toggle 「显示帧率 / 延时角标」 in Settings → 插帧 or 更多; off by default).
   Entering picture-in-picture turns interpolation off and the switch stays off after leaving PiP
+- **Super-resolution (built-in Anime4K)**: off by default; bundled Anime4K v4.0.1 GLSL fast chain
+  (Clamp_Highlights, Restore_CNN_M, Upscale_CNN_x2_M, AutoDownscalePre_x2/x4, Upscale_CNN_x2_S)
+  loaded through mpv `glsl-shaders`, tuned for anime and heavy on the GPU. Mutually exclusive with
+  2× frame interpolation (turning one on turns the other off), also disabled in picture-in-picture;
+  while on, playback temporarily uses MediaCodec copy decoding without changing the saved decoder
+  setting. Shared between Settings → 插帧 and player 更多 → 插帧
 - Independent subtitle layer (libass, same libmpv symbols): embedded MKV ASS/SSA tracks and
   external subtitle files (ASS/SSA, SRT converted to ASS) are drawn in Vulkan separately from the
   interpolated frames; other subtitles (embedded bitmap/SRT, network streams) stay burned in by mpv
@@ -187,7 +193,8 @@ release keystore before distributing a build.
   off-white light theme
 - [x] Audio parsing / selection (audio track selection and audio decoding mode: auto / FFmpeg
   software / SPDIF passthrough)
-- [ ] Super-resolution / upscaling (cannot be enabled together with frame interpolation)
+- [x] Super-resolution / upscaling (built-in Anime4K v4.0.1 GLSL shader chain; mutually exclusive
+  with 2× frame interpolation)
 - Cancelled: ~~小黄鸭 LSFG frame interpolation via an external `Lossless.dll`~~
 - Cancelled: ~~In-app error log viewer~~
 - Cancelled: ~~User-selectable custom theme colours~~
@@ -234,6 +241,17 @@ Local changes (vendored subset under `android/app/src/main/cpp/third_party/zerof
 
 Modified ZeroFG files carry a “From ZeroFG …, modified for Maku” header as requested by
 `ATTRIBUTION.md`.
+
+### Super-resolution shaders — Anime4K
+Anime4K — real-time anime upscaling/denoising algorithms<br>
+<https://github.com/bloc97/Anime4K><br>
+Copyright (c) 2019 bloc97 and the Anime4K contributors<br>
+Version: `v4.0.1` (tag `v4.0.1`, commit `4029bf7`)<br>
+Used under: MIT License (full text bundled at `assets/shaders/anime4k/LICENSE.txt`)<br>
+Bundled unmodified shader files under `assets/shaders/anime4k/` (Anime4K “Mode A (Fast)” chain):
+`Anime4K_Clamp_Highlights.glsl`, `Anime4K_Restore_CNN_M.glsl`, `Anime4K_Upscale_CNN_x2_M.glsl`,
+`Anime4K_AutoDownscalePre_x2.glsl`, `Anime4K_AutoDownscalePre_x4.glsl`,
+`Anime4K_Upscale_CNN_x2_S.glsl`.
 
 ### Playback engine — libmpv AAR
 Source: [midasvo/libmpv-android](https://github.com/midasvo/libmpv-android) (a fork of

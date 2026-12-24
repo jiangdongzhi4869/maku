@@ -281,7 +281,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
       await MakuMpv.instance.init();
       // Volume is controlled through the system media stream, keep mpv at 100%.
       await MakuMpv.instance.setProperty('volume', '100');
-      await MakuMpv.instance.setProperty('options/hwdec', _p.hwdec);
+      await MakuMpv.instance.setProperty('options/hwdec', _effectiveHwdec);
       await _applyAudioDecode();
       // 快速定位 (like Reex): keyframe seeks for speed, lower precision.
       await MakuMpv.instance.setProperty('options/hr-seek', _p.fastSeek ? 'no' : 'yes');
@@ -290,7 +290,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
       await _applyVideoScale();
       await _applySubtitleStyle();
       await MakuMpv.instance.setProperty('sub-auto', _p.subtitleAutoLoad ? 'exact' : 'no');
-      await MakuMpv.instance.setProperty('options/glsl-shaders', '');
+      await _applyShaderChain();
       await MakuMpv.instance.load(_currentPath,
           userAgent: _current.userAgent, referrer: _current.referrer);
       _statsTimer?.cancel();
@@ -419,7 +419,21 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
   Future<void> _setInterpolation(bool on) async {
     if (on == _interpOn) return;
     if (on && _inPip) return;
-    setState(() => _interpOn = on);
+    var superWasOn = false;
+    setState(() {
+      _interpOn = on;
+      if (on && _p.superResolution) {
+        _p.superResolution = false;
+        superWasOn = true;
+      }
+    });
+    if (superWasOn) {
+      await MakuStore.instance.saveSettings();
+      try {
+        await MakuMpv.instance.setProperty('options/hwdec', _effectiveHwdec);
+      } catch (_) {}
+      await _applyShaderChain();
+    }
     try {
       final ok = await MakuMpv.instance.setInterpolation(on);
       if (!ok && on) {
@@ -435,13 +449,38 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
         _p.interpEnabled = on;
         await MakuStore.instance.saveSettings();
       }
-      _showOsd(on ? '插帧 2×：开' : '插帧 2×：关');
+      _showOsd(on ? (superWasOn ? '插帧 2×：开（已关闭超分辨率）' : '插帧 2×：开') : '插帧 2×：关');
     } catch (_) {
       if (on) {
         if (mounted) setState(() => _interpOn = false);
         _showOsd('插帧不可用');
       }
     }
+  }
+
+  Future<void> _setSuperResolution(bool on) async {
+    if (on == _p.superResolution) return;
+    if (on && _inPip) return;
+    var interpWasOn = false;
+    setState(() {
+      _p.superResolution = on;
+      if (on && _interpOn) {
+        _interpOn = false;
+        _p.interpEnabled = false;
+        interpWasOn = true;
+      }
+    });
+    if (interpWasOn) {
+      try {
+        await MakuMpv.instance.setInterpolation(false);
+      } catch (_) {}
+    }
+    await MakuStore.instance.saveSettings();
+    try {
+      await MakuMpv.instance.setProperty('options/hwdec', _effectiveHwdec);
+    } catch (_) {}
+    await _applyShaderChain();
+    _showOsd(on ? '超分辨率：开' : '超分辨率：关');
   }
 
   Future<void> _setInterpFullSize(bool full) async {
@@ -542,6 +581,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
           MakuMpv.instance.command(['script-binding', 'stats/display-stats-toggle']);
         }
         final interpWasOn = _interpOn;
+        final superWasOn = _p.superResolution;
         setState(() {
           _inPip = inPip;
           if (inPip) {
@@ -549,6 +589,8 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
             // stays off after leaving PiP (the persisted switch turns off too).
             _interpOn = false;
             if (interpWasOn) _p.interpEnabled = false;
+            // Super-resolution is disabled in PiP as well to avoid wasting GPU.
+            if (superWasOn) _p.superResolution = false;
             _controlsVisible = false;
             _openPanel = null;
             _expandedMoreRows.clear();
@@ -562,6 +604,13 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
         if (inPip && interpWasOn) {
           unawaited(MakuStore.instance.saveSettings());
           unawaited(MakuMpv.instance.setInterpolation(false).catchError((_) => false));
+        }
+        if (inPip && superWasOn) {
+          unawaited(MakuStore.instance.saveSettings());
+          unawaited(_applyShaderChain());
+          unawaited(MakuMpv.instance
+              .setProperty('options/hwdec', _effectiveHwdec)
+              .catchError((_) {}));
         }
         _syncPlaybackActive();
         if (!inPip) _scheduleHide();
@@ -778,7 +827,8 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
       await MakuMpv.instance.setSubtitleDelay(0);
       await MakuMpv.instance.setProperty('sub-delay', '0.00');
       await MakuMpv.instance.setProperty('audio-delay', '0.00');
-      await MakuMpv.instance.setProperty('options/glsl-shaders', '');
+      await MakuMpv.instance.setProperty('options/hwdec', _effectiveHwdec);
+      await _applyShaderChain();
       await MakuMpv.instance.load(_currentPath,
           userAgent: _current.userAgent, referrer: _current.referrer);
     } catch (e) {
@@ -1172,17 +1222,11 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
 
   // ---- video transform (screen rotation & mirror) ----
 
-  /// Pushes the mirror hook shader (`glsl-shaders`) to mpv.
-  ///
-  /// The user shader runs on the MAIN hook, whose coordinates are already
-  /// display-oriented, so an X flip mirrors the screen left-right.
+  /// Pushes the mirror hook shader through the unified shader chain
+  /// (`glsl-shaders`), preserving the Anime4K chain when super-resolution is
+  /// also enabled.
   Future<void> _applyMirror() async {
-    if (!_mirrored) {
-      await MakuMpv.instance.setProperty('options/glsl-shaders', '');
-      return;
-    }
-    final shader = await MakuMpv.instance.mirrorShaderPath();
-    await MakuMpv.instance.setProperty('options/glsl-shaders', shader);
+    await _applyShaderChain();
   }
 
   /// Asks mpv for the decoded size + rotation metadata of the current file.
@@ -1252,6 +1296,33 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     final spdif = _p.audioDecode == 'spdif' ? 'ac3,eac3,dts,dts-hd,truehd' : '';
     try {
       await MakuMpv.instance.setProperty('options/audio-spdif', spdif);
+    } catch (_) {}
+  }
+
+  /// The Anime4K GLSL shader chain reads frames from memory, so while
+  /// super-resolution is on use MediaCodec copy mode (unless the user picked
+  /// FFmpeg software decoding). The saved hwdec preference is not modified.
+  String get _effectiveHwdec =>
+      _p.superResolution && _p.hwdec != 'no' ? 'mediacodec-copy' : _p.hwdec;
+
+  /// Builds the unified mpv `glsl-shaders` chain: built-in Anime4K shaders
+  /// (when super-resolution is on) followed by the mirror hook shader (when
+  /// mirrored). Every toggle goes through this single entry point.
+  Future<void> _applyShaderChain() async {
+    final shaders = <String>[];
+    if (_p.superResolution) {
+      try {
+        shaders.addAll(await MakuMpv.instance.anime4kShaderPaths());
+      } catch (_) {}
+    }
+    if (_mirrored) {
+      try {
+        final mirror = await MakuMpv.instance.mirrorShaderPath();
+        if (mirror.isNotEmpty) shaders.add(mirror);
+      } catch (_) {}
+    }
+    try {
+      await MakuMpv.instance.setProperty('options/glsl-shaders', shaders.join(':'));
     } catch (_) {}
   }
 
@@ -2497,6 +2568,13 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
             trailing: _interpOn ? '开' : '关',
             active: _interpOn,
             onTap: () => unawaited(_setInterpolation(!_interpOn)),
+          ),
+          _panelRow(
+            icon: Icons.auto_awesome_outlined,
+            title: '超分辨率（Anime4K）',
+            trailing: _p.superResolution ? '开' : '关',
+            active: _p.superResolution,
+            onTap: () => unawaited(_setSuperResolution(!_p.superResolution)),
           ),
           _panelRow(
             icon: Icons.crop_free,

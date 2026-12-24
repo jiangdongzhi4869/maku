@@ -58,6 +58,11 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # Bundled Anime4K v4.0.1 GLSL shaders (MIT License, see LICENSE.txt in the
+  # folder). Copied at runtime to app-private storage for mpv's glsl-shaders.
+  assets:
+    - assets/shaders/anime4k/
+
   # Bundled MiSans subtitle font, provided by Xiaomi under the MiSans Font
   # Intellectual Property License Agreement. The same files are copied at
   # runtime into mpv's sub-fonts-dir (see MpvEngine.kt).
