@@ -6,7 +6,7 @@
 
 基于 Flutter 的 Android Material 3 视频播放器，播放内核使用 [mpv](https://mpv.io/)（通过
 [libmpv](https://github.com/midasvo/libmpv-android) 安卓库）。Maku 是参考
-[Reex](https://gitee.com/lntls/reex) 1.8.9 用 Flutter 重写的播放器。仅支持 **Android 15（API 35）及以上**。
+[Reex](https://gitee.com/lntls/reex) 1.8.9 用 Flutter 重写的播放器。仅支持 **Android 16（API 36）及以上**。
 内置基于 [ZeroFG](https://github.com/ZeroFGLabs/ZeroFG) 的原生 Vulkan **2× 插帧**支持（半尺寸 / 全尺寸工作画布、
 实时帧率与延时角标、插帧时独立字幕层），以及基于 [Anime4K](https://github.com/bloc97/Anime4K) v4.0.1
 （MIT 许可）的内置超分辨率着色器链（感谢 Anime4K 项目及其贡献者）。
@@ -122,7 +122,7 @@ Maku 没有广告、统计、行为分析或崩溃上报，也没有自己的服
 见应用内「关于 → 隐私与权限」。
 
 ## 技术栈与目录结构
-- Flutter 3.50.3（Dart 3.14.3，`material_ui`）+ Kotlin；minSdk 35（Android 15），targetSdk 37，compileSdk 37
+- Flutter 3.50.3（Dart 3.14.3，`material_ui`）+ Kotlin；minSdk 36（Android 16），targetSdk 37，compileSdk 37
 - `io.github.midasvo:libmpv:1.5.1`（libmpv AAR）、`org.codelibs:jcifs:2.1.39`（SMB）
 - `lib/`：`main.dart`（应用外壳、首页视频库、底部导航）、`player_page.dart`、
   `settings_page.dart`、`screenshots_page.dart`、`network_page.dart`、`iptv_page.dart`、
@@ -138,7 +138,7 @@ Maku 没有广告、统计、行为分析或崩溃上报，也没有自己的服
 ## 编译
 环境要求：
 - Flutter 3.50.3（Dart 3.14.3）
-- Android SDK：platform 37（compileSdk 37、targetSdk 37、minSdk 35 / Android 15）、build-tools 37.0.0、NDK 30.0.16248370（clang 21，与 libmpv AAR 的 libc++ 匹配）、CMake 3.22.1
+- Android SDK：platform 37（compileSdk 37、targetSdk 37、minSdk 36 / Android 16）、build-tools 37.0.0、NDK 30.0.16248370（clang 21，与 libmpv AAR 的 libc++ 匹配）、CMake 3.22.1
 - JDK 17
 
 ```sh
@@ -155,6 +155,11 @@ debug 构建使用 `io.github.jiangdongzhi4869.maku.debug` 作为 applicationId�
 
 release 构建目前使用 Android debug 签名（`android/app/build.gradle.kts` 中的
 `signingConfigs.getByName("debug")`）；如果要对外分发，请换成自己的正式签名 keystore。
+
+## 测试机型
+以下机型已在真机上验证（Android 版本取自设备的 `ro.build.version.release` / `ro.build.version.sdk`）：
+- REDMI K80（24117RK2CC / zorn），Android 17（API 37）
+- Redmi K60 Champion Edition（22127RK46C / socrates），Android 16（API 36）
 
 ## 已知限制与后续计划
 - 插帧（ZeroFG）下 MKV 内嵌 ASS/SSA 与手动导入的 ASS/SSA/SRT 字幕走独立字幕层；其余字幕（内嵌 SRT/PGS、
