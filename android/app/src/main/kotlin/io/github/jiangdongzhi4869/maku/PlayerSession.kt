@@ -98,7 +98,11 @@ class PlayerSession(private val context: Context, private val engine: MpvEngine)
                 ImageReader.newInstance(
                     w,
                     h,
-                    PixelFormat.RGBA_8888,
+                    // RGBX_8888: mpv's producer on some devices reports XRGB /
+                    // RGBX buffers for an RGBA_8888-configured reader; Android 16
+                    // then throws UnsupportedOperationException in
+                    // acquireNextImage (black screen). RGBX matches the producer.
+                    PixelFormat.RGBX_8888,
                     4,
                     HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT,
                 )
@@ -109,6 +113,7 @@ class PlayerSession(private val context: Context, private val engine: MpvEngine)
             if (ir != null) {
                 val thread = HandlerThread("maku-frames").also { it.start() }
                 val handler = Handler(thread.looper)
+                var acquireErrorLogged = false
                 ir.setOnImageAvailableListener({ r ->
                     val image = try {
                         // Zero-copy keeps an Image alive until the real frame has
@@ -116,8 +121,21 @@ class PlayerSession(private val context: Context, private val engine: MpvEngine)
                         // would close queued images that native still holds).
                         r.acquireNextImage()
                     } catch (e: Exception) {
+                        // Don't spam the in-app log at frame rate; the first
+                        // error is enough to explain a black screen.
+                        if (!acquireErrorLogged) {
+                            acquireErrorLogged = true
+                            MakuLog.warn("session", "acquire image failed: $e")
+                        }
                         null
-                    } ?: return@setOnImageAvailableListener
+                    }
+                    if (image == null) {
+                        if (!acquireErrorLogged) {
+                            acquireErrorLogged = true
+                            MakuLog.warn("session", "acquire image returned null")
+                        }
+                        return@setOnImageAvailableListener
+                    }
                     var keep = false
                     try {
                         keep = vk.onFrame(image, System.nanoTime())
