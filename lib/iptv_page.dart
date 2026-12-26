@@ -1,9 +1,9 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
 import 'format.dart';
+import 'http_body.dart';
 import 'mpv.dart';
 import 'player_page.dart';
 import 'store.dart';
@@ -122,13 +122,13 @@ Future<List<IptvChannel>> fetchIptv(String url) async {
     if (resp.statusCode >= 400) {
       throw 'HTTP ${resp.statusCode}';
     }
-    final bytes = await resp.fold<List<int>>(<int>[], (a, b) => a..addAll(b));
-    String text;
-    try {
-      text = utf8.decode(bytes);
-    } catch (_) {
-      text = utf8.decode(bytes, allowMalformed: true);
-    }
+    // Hard cap + overall deadline: an oversized or slow-trickling playlist
+    // must not be able to exhaust memory or keep the request alive forever.
+    final text = await readLimitedBody(
+      resp,
+      maxBytes: 4 * 1024 * 1024,
+      timeout: const Duration(seconds: 20),
+    );
     return parseIptv(text);
   } finally {
     client.close(force: true);

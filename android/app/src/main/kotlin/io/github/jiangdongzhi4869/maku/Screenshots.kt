@@ -228,6 +228,14 @@ object Screenshots {
         pool.execute {
             val resolver = appContext.contentResolver
             val thumbDir = File(appContext.cacheDir, "screenshot_thumbs")
+            // Only files inside the app's own screenshot album may be removed
+            // through the raw-path fallback.
+            val shotsDir = dir(appContext)
+            val shotsPrefix = try {
+                shotsDir.canonicalPath + File.separator
+            } catch (_: Exception) {
+                shotsDir.absolutePath + File.separator
+            }
             var deleted = 0
             val failed = ArrayList<String>()
             for (spec in specs) {
@@ -243,7 +251,12 @@ object Screenshots {
                     }
                 }
                 val file = if (path.isNotEmpty()) File(path) else null
-                if (!ok && file != null && file.exists()) {
+                val insideShotsDir = try {
+                    file != null && file.canonicalPath.startsWith(shotsPrefix)
+                } catch (_: Exception) {
+                    false
+                }
+                if (!ok && insideShotsDir && file != null && file.exists()) {
                     ok = try {
                         file.delete()
                     } catch (_: Exception) {
@@ -256,7 +269,8 @@ object Screenshots {
                     }
                 }
                 // Already gone (e.g. removed from the gallery) counts as deleted.
-                if (!ok && (file == null || !file.exists())) ok = true
+                // A path outside the screenshot album is never counted.
+                if (!ok && (file == null || (insideShotsDir && !file.exists()))) ok = true
                 if (ok) {
                     deleted++
                     runCatching {

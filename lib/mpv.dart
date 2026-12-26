@@ -45,6 +45,11 @@ class VideoItem {
         sizeBytes: (m['size'] as num?)?.toInt() ?? 0,
         width: (m['width'] as num?)?.toInt() ?? 0,
         height: (m['height'] as num?)?.toInt() ?? 0,
+        userAgent: (m['userAgent'] as String?) ?? '',
+        referrer: (m['referrer'] as String?) ?? '',
+        sourceType: (m['sourceType'] as String?) ?? '',
+        sourceId: (m['sourceId'] as String?) ?? '',
+        sourcePath: (m['sourcePath'] as String?) ?? '',
       );
 }
 
@@ -600,9 +605,21 @@ class MakuMpv {
   }
 }
 
-/// Whether [url] points at a device on the local network (RFC1918 / link-local /
-/// multicast / single-label host / .local), which Android 17 gates behind
-/// ACCESS_LOCAL_NETWORK. Loopback (127.0.0.1 / ::1 / localhost) is exempt.
+/// Whether IPv4 address bytes [b] point at a local network: RFC1918, CGNAT
+/// (100.64.0.0/10), link-local or multicast.
+bool _isLocalIPv4(List<int> b) {
+  return b[0] == 10 ||
+      (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+      (b[0] == 192 && b[1] == 168) ||
+      (b[0] == 169 && b[1] == 254) ||
+      (b[0] == 100 && b[1] >= 64 && b[1] <= 127) ||
+      (b[0] >= 224 && b[0] <= 239);
+}
+
+/// Whether [url] points at a device on the local network (RFC1918 / CGNAT /
+/// link-local / multicast / single-label host / .local), which Android 17
+/// gates behind ACCESS_LOCAL_NETWORK. Loopback (127.0.0.1 / ::1 / localhost)
+/// is exempt.
 bool isLocalNetworkUrl(String url) {
   final u = Uri.tryParse(url.trim());
   if (u == null) return false;
@@ -616,16 +633,25 @@ bool isLocalNetworkUrl(String url) {
     if (ip.isLoopback) return false;
     final b = ip.rawAddress;
     if (ip.type == InternetAddressType.IPv4) {
-      return b[0] == 10 ||
-          (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
-          (b[0] == 192 && b[1] == 168) ||
-          (b[0] == 169 && b[1] == 254) ||
-          (b[0] >= 224 && b[0] <= 239);
+      return _isLocalIPv4(b);
     }
     if (ip.type == InternetAddressType.IPv6) {
-      // link-local fe80::/10 and unique local fc00::/7
+      // IPv4-mapped addresses (::ffff:a.b.c.d) are IPv6 here: judge them by
+      // the embedded IPv4 address.
+      var mapped = true;
+      for (var i = 0; i < 10; i++) {
+        if (b[i] != 0) {
+          mapped = false;
+          break;
+        }
+      }
+      if (mapped && b[10] == 0xff && b[11] == 0xff) {
+        return _isLocalIPv4(b.sublist(12));
+      }
+      // link-local fe80::/10, unique local fc00::/7 and multicast ff00::/8.
       return (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) ||
-          (b[0] & 0xfe) == 0xfc;
+          (b[0] & 0xfe) == 0xfc ||
+          b[0] == 0xff;
     }
     return false;
   }

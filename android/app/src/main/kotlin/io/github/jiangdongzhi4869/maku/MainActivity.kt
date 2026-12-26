@@ -71,6 +71,11 @@ class MainActivity : FlutterActivity() {
     private fun isEncryptedPrefKey(key: String): Boolean =
         key == "network" || key == "networkHistory"
 
+    /** Preference keys the Flutter side is allowed to read/write via the channel. */
+    private val allowedPrefKeys = setOf(
+        "settings", "history", "networkHistory", "library", "network", "featureBannerDismissed",
+    )
+
     // Brightness: a window-level override on the player window only, as a
     // user-facing percentage (0..100). System brightness, auto-brightness mode
     // and WRITE_SETTINGS are never touched; the override disappears with the
@@ -398,33 +403,43 @@ class MainActivity : FlutterActivity() {
                 )
                 "storageGet" -> {
                     val key = call.argument<String>("key") ?: ""
-                    val raw = prefs.getString(key, null)
-                    if (isEncryptedPrefKey(key) && raw != null) {
-                        if (SecretStore.isEncrypted(raw)) {
-                            result.success(SecretStore.decrypt(raw) ?: raw)
-                        } else {
-                            // Migrate legacy plaintext network/history JSON to encrypted-at-rest.
-                            if (raw.isNotEmpty()) {
-                                SecretStore.encrypt(raw)?.let { enc ->
-                                    prefs.edit().putString(key, enc).apply()
+                    if (key !in allowedPrefKeys) {
+                        Log.w("maku", "storageGet: rejected unknown key '$key'")
+                        result.error("bad_key", "unknown storage key", null)
+                    } else {
+                        val raw = prefs.getString(key, null)
+                        if (isEncryptedPrefKey(key) && raw != null) {
+                            if (SecretStore.isEncrypted(raw)) {
+                                result.success(SecretStore.decrypt(raw) ?: raw)
+                            } else {
+                                // Migrate legacy plaintext network/history JSON to encrypted-at-rest.
+                                if (raw.isNotEmpty()) {
+                                    SecretStore.encrypt(raw)?.let { enc ->
+                                        prefs.edit().putString(key, enc).apply()
+                                    }
                                 }
+                                result.success(raw)
                             }
+                        } else {
                             result.success(raw)
                         }
-                    } else {
-                        result.success(raw)
                     }
                 }
                 "storageSet" -> {
                     val key = call.argument<String>("key") ?: ""
-                    val value = call.argument<String>("value")
-                    val stored = if (isEncryptedPrefKey(key) && value != null) {
-                        SecretStore.encrypt(value) ?: value
+                    if (key !in allowedPrefKeys) {
+                        Log.w("maku", "storageSet: rejected unknown key '$key'")
+                        result.error("bad_key", "unknown storage key", null)
                     } else {
-                        value
+                        val value = call.argument<String>("value")
+                        val stored = if (isEncryptedPrefKey(key) && value != null) {
+                            SecretStore.encrypt(value) ?: value
+                        } else {
+                            value
+                        }
+                        prefs.edit().putString(key, stored).apply()
+                        result.success(null)
                     }
-                    prefs.edit().putString(key, stored).apply()
-                    result.success(null)
                 }
                 else -> result.notImplemented()
             }

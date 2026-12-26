@@ -561,6 +561,11 @@ class MakuStore {
     if (networkHistory.length > 100) {
       final ordered = networkHistory.entries.toList()
         ..sort((a, b) => b.value.updatedAt.compareTo(a.value.updatedAt));
+      // Entries dropped by the cap are gone for good: delete their cached
+      // thumbnails too, otherwise files/history_thumbs grows without bound.
+      for (final dropped in ordered.skip(100)) {
+        _deleteThumbnail(dropped.value);
+      }
       networkHistory
         ..clear()
         ..addEntries(ordered.take(100));

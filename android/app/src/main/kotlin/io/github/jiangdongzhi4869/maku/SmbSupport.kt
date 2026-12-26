@@ -164,6 +164,7 @@ object SmbSupport {
     // ---- localhost HTTP proxy ----
 
     private const val MAX_TARGETS = 1024
+    private const val MAX_HEADER_LINE = 64 * 1024
 
     private val targets = ConcurrentHashMap<String, Pair<String, CIFSContext>>()
     private val targetOrder = ArrayDeque<String>()
@@ -288,7 +289,14 @@ object SmbSupport {
                     val b = ins.read()
                     if (b < 0) return if (sb.isEmpty()) null else sb.toString()
                     if (b == '\n'.code) break
-                    if (b != '\r'.code) sb.append(b.toChar())
+                    if (b != '\r'.code) {
+                        // A request line / header longer than this is not a
+                        // real player request; keep it from growing forever.
+                        if (sb.length >= MAX_HEADER_LINE) {
+                            throw IllegalArgumentException("HTTP header line too long")
+                        }
+                        sb.append(b.toChar())
+                    }
                 }
                 return sb.toString()
             }

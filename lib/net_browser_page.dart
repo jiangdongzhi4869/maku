@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
 import 'format.dart';
 import 'ftp_line_decoder.dart';
+import 'http_body.dart';
 import 'mpv.dart';
 import 'player_page.dart';
 import 'store.dart';
@@ -61,22 +61,6 @@ String _unescapeXml(String s) => s.replaceAllMapped(
       },
     );
 
-/// Reads a response body with a hard byte cap and an overall time limit.
-Future<String> _readLimitedBody(
-  Stream<List<int>> stream, {
-  int maxBytes = 16 * 1024 * 1024,
-  Duration timeout = const Duration(seconds: 20),
-}) async {
-  final builder = BytesBuilder(copy: false);
-  final sw = Stopwatch()..start();
-  await for (final chunk in stream.timeout(timeout)) {
-    builder.add(chunk);
-    if (builder.length > maxBytes) throw '响应过大（超过 ${maxBytes ~/ (1024 * 1024)} MB）';
-    if (sw.elapsed > timeout) throw '响应超时';
-  }
-  return utf8.decode(builder.takeBytes(), allowMalformed: true);
-}
-
 /// Minimal WebDAV client: PROPFIND directory listings over HTTP(S).
 class WebDavClient {
   WebDavClient(this.baseUrl, {this.username = '', this.password = ''});
@@ -120,7 +104,7 @@ class WebDavClient {
           '<d:resourcetype/><d:getcontentlength/>'
           '</d:prop></d:propfind>');
       final resp = await req.close().timeout(const Duration(seconds: 20));
-      final body = await _readLimitedBody(resp).timeout(const Duration(seconds: 25));
+      final body = await readLimitedBody(resp).timeout(const Duration(seconds: 25));
       if (resp.statusCode != 207 && resp.statusCode != 200) {
         throw 'HTTP ${resp.statusCode}';
       }
@@ -335,10 +319,12 @@ class FtpClient {
     if (code != 227) throw 'PASV 失败 ($code)';
     final m = RegExp(r'\((\d+),(\d+),(\d+),(\d+),(\d+),(\d+)\)').firstMatch(_reply);
     if (m == null) throw 'PASV 响应无法解析';
-    var h = '${m.group(1)}.${m.group(2)}.${m.group(3)}.${m.group(4)}';
-    if (h == '0.0.0.0') h = host;
     final p = int.parse(m.group(5)!) * 256 + int.parse(m.group(6)!);
-    return Socket.connect(h, p, timeout: const Duration(seconds: 15));
+    // Always use the control connection's host for the data connection. The
+    // address advertised in the 227 reply is attacker-controlled (FTP bounce)
+    // and is also often a wrong LAN address behind NAT/port forwarding; real
+    // clients (curl, lftp) ignore it as well.
+    return Socket.connect(host, p, timeout: const Duration(seconds: 15));
   }
 
   String _absPath(String basePath, String relDir) {

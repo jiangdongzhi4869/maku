@@ -51,6 +51,17 @@ void main() {
       expect(isLocalNetworkUrl('http://nas/a'), isTrue);
       expect(isLocalNetworkUrl('smb://[fe80::1]/share'), isTrue);
       expect(isLocalNetworkUrl('http://[fd00::1]/a'), isTrue);
+      // CGNAT 100.64.0.0/10 (e.g. Tailscale) and IPv6 multicast.
+      expect(isLocalNetworkUrl('http://100.64.0.1/a'), isTrue);
+      expect(isLocalNetworkUrl('http://100.127.255.254/a'), isTrue);
+      expect(isLocalNetworkUrl('http://100.63.255.255/a'), isFalse);
+      expect(isLocalNetworkUrl('http://100.128.0.1/a'), isFalse);
+      expect(isLocalNetworkUrl('http://[ff02::1]/a'), isTrue);
+      // IPv4-mapped IPv6 addresses are judged by the embedded IPv4 address.
+      expect(isLocalNetworkUrl('http://[::ffff:192.168.1.1]/a'), isTrue);
+      expect(isLocalNetworkUrl('http://[::ffff:100.64.0.1]/a'), isTrue);
+      expect(isLocalNetworkUrl('http://[::ffff:8.8.8.8]/a'), isFalse);
+      expect(isLocalNetworkUrl('http://[::ffff:127.0.0.1]/a'), isFalse);
     });
 
     test('rejects public hosts, loopback and localhost', () {
