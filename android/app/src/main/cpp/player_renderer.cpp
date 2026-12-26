@@ -2182,7 +2182,13 @@ void VulkanRenderer::processFrame(const Frame& f) {
     // Real frames never wait for interpolation.
     const double P = intervalNs_;
     const int64_t A = arriveNs > 0 ? arriveNs : tProcNs;
-    double capNs = P * 0.5 + (upEstMs_ + genEstMs_) * 1e6 + 14.0 * 1e6;
+    // Real-frame latency budget. The upload estimate is clamped: a cold start
+    // can make the first uploads slow, and letting that inflate the budget
+    // snowballs the backlog (~100 ms latency for the first ~30 s on some
+    // devices). With the clamp a late pair just skips interpolation (R goes
+    // out immediately) until the pipeline has caught up again.
+    const double upBudgetMs = std::min(upEstMs_, 10.0);
+    double capNs = P * 0.5 + (upBudgetMs + genEstMs_) * 1e6 + 14.0 * 1e6;
     if (capNs < P) capNs = P;
     const int64_t tNow = steadyNowNs();
     const double presGenEstNs = 3.0 * 1e6;
