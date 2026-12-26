@@ -1367,7 +1367,7 @@ class _SettingsGroupPageState extends State<_SettingsGroupPage> {
         SwitchListTile(
           title: const Text('显示帧率 / 延时角标'),
           subtitle: const Text(
-            '默认关闭；播放页底栏右侧显示实时帧率 / 源帧率 / 延时（与播放页「更多」→「插帧与超分」里的同名开关同步）',
+            '默认关闭；播放页底栏右侧显示实时帧率 / 源帧率 / 延时，竖屏等窄屏下只显示实时帧率 / 延时（与播放页「更多」→「插帧与超分」里的同名开关同步）',
           ),
           value: _p.showStatsBadge,
           onChanged: (v) => _update(() => _p.showStatsBadge = v),

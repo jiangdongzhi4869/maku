@@ -1735,16 +1735,18 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
               shadows: shadows,
             ),
           ),
-          if (!compact) ...[
-            Text(
-              ' · ',
-              style: TextStyle(
-                fontSize: fs,
-                color: Colors.white.withValues(alpha: 0.22),
-                fontFeatures: tab,
-                shadows: shadows,
-              ),
+          Text(
+            ' · ',
+            style: TextStyle(
+              fontSize: fs,
+              color: Colors.white.withValues(alpha: 0.22),
+              fontFeatures: tab,
+              shadows: shadows,
             ),
+          ),
+          // Compact (narrow / portrait) keeps live FPS + latency; the source
+          // FPS is dropped to keep the dock readable on narrow screens.
+          if (!compact) ...[
             Text(
               '源 $src',
               style: TextStyle(
@@ -1763,16 +1765,16 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                 shadows: shadows,
               ),
             ),
-            Text(
-              lat,
-              style: TextStyle(
-                fontSize: fs,
-                color: Colors.white.withValues(alpha: 0.52),
-                fontFeatures: tab,
-                shadows: shadows,
-              ),
-            ),
           ],
+          Text(
+            lat,
+            style: TextStyle(
+              fontSize: fs,
+              color: Colors.white.withValues(alpha: 0.52),
+              fontFeatures: tab,
+              shadows: shadows,
+            ),
+          ),
         ],
       );
     }

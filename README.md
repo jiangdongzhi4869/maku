@@ -41,7 +41,7 @@ super-resolution shader chain based on [Anime4K](https://github.com/bloc97/Anime
   follows the video resolution (long side clamped to 1280–1920, even); the default half-size work
   canvas can be switched to full-size in 更多 or Settings → 插帧与超分 (full-size only takes effect while
   interpolation is on; with it off playback stays on the zero-copy path). The bottom bar shows measured
-  live FPS / source FPS / latency in a chip on its right side (toggle 「显示帧率 / 延时角标」 in Settings → 插帧与超分 or 更多; off by default).
+  live FPS / source FPS / latency in a chip on its right side; the compact layout used on portrait/narrow screens shows only live FPS and latency (toggle 「显示帧率 / 延时角标」 in Settings → 插帧与超分 or 更多; off by default).
   Entering picture-in-picture turns interpolation off and the switch stays off after leaving PiP
 - **Super-resolution (built-in Anime4K)**: off by default; bundled Anime4K v4.0.1 GLSL fast chain
   (Clamp_Highlights, Restore_CNN_M, Upscale_CNN_x2_M, AutoDownscalePre_x2/x4, Upscale_CNN_x2_S)
