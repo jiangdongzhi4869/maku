@@ -818,7 +818,7 @@ class _HomePageState extends State<HomePage> {
                 sliver: SliverList.builder(
                   itemCount: visible.length,
                   itemBuilder: (ctx, i) => Padding(
-                    padding: const EdgeInsets.only(bottom: 9),
+                    padding: const EdgeInsets.only(bottom: 6),
                     child: _videoListCard(ctx, visible[i], videos),
                   ),
                 ),
@@ -863,7 +863,7 @@ class _HomePageState extends State<HomePage> {
         padding: const EdgeInsets.fromLTRB(16, 2, 16, 20),
         itemCount: folderVideos.length,
         itemBuilder: (ctx, i) => Padding(
-          padding: const EdgeInsets.only(bottom: 9),
+          padding: const EdgeInsets.only(bottom: 6),
           child: _videoListCard(ctx, folderVideos[i], videos),
         ),
       );
@@ -1112,7 +1112,7 @@ class _HomePageState extends State<HomePage> {
         onTap: () => _openPlayer(v, all),
         onLongPress: () => _showVideoInfo(v),
         child: Padding(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           child: Row(
             children: [
               SizedBox(width: 116, height: 116 * 9 / 16, child: _thumbBox(context, v, radius: 12)),
