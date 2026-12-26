@@ -202,7 +202,7 @@ release keystore before distributing a build.
 - [x] Super-resolution / upscaling (built-in Anime4K v4.0.1 GLSL shader chain; mutually exclusive
   with 2× frame interpolation)
 - Cancelled: ~~小黄鸭 LSFG frame interpolation via an external `Lossless.dll`~~
-- Cancelled: ~~In-app error log viewer~~
+- [x] In-app error log viewer (设置 → 关于 → 错误日志: warnings and errors from the built-in mpv / Vulkan renderer / subtitle layer / player session; warnings expire after 14 days, errors are kept long-term, in-memory + `filesDir/logs/maku.log`, 2000-entry cap)
 - Cancelled: ~~User-selectable custom theme colours~~
 - [ ] More features are being planned…
 

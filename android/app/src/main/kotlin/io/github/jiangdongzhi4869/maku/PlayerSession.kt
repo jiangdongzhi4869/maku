@@ -103,7 +103,7 @@ class PlayerSession(private val context: Context, private val engine: MpvEngine)
                     HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT,
                 )
             } catch (t: Throwable) {
-                Log.e(TAG, "ImageReader create failed: $t")
+                MakuLog.error("session", "ImageReader create failed: $t")
                 null
             }
             if (ir != null) {
@@ -122,7 +122,7 @@ class PlayerSession(private val context: Context, private val engine: MpvEngine)
                     try {
                         keep = vk.onFrame(image, System.nanoTime())
                     } catch (e: Exception) {
-                        Log.w(TAG, "frame forwarding failed: $e")
+                        MakuLog.warn("session", "frame forwarding failed: $e")
                     } finally {
                         if (!keep) {
                             try {
@@ -140,7 +140,7 @@ class PlayerSession(private val context: Context, private val engine: MpvEngine)
                 directMode = false
                 if (interpEnabled) {
                     if (!vk.setInterpolation(true)) {
-                        Log.w(TAG, "interpolation requested but ZeroFG is unavailable")
+                        MakuLog.warn("renderer", "interpolation requested but ZeroFG is unavailable")
                     }
                 }
                 if (subSourceExplicit) {
@@ -159,7 +159,7 @@ class PlayerSession(private val context: Context, private val engine: MpvEngine)
         engine.attachSurface(surface)
         initialized = true
         directMode = true
-        Log.w(TAG, "falling back to direct mpv surface (no frame interpolation)")
+        MakuLog.warn("renderer", "falling back to direct mpv surface (no frame interpolation)")
     }
 
     /** True when a Vulkan or direct-mpv renderer is currently attached. */
@@ -204,7 +204,7 @@ class PlayerSession(private val context: Context, private val engine: MpvEngine)
             try {
                 ir.close()
             } catch (e: Exception) {
-                Log.w(TAG, "ImageReader close: $e")
+                MakuLog.warn("session", "ImageReader close: $e")
             }
         }
         initialized = false
@@ -253,7 +253,7 @@ class PlayerSession(private val context: Context, private val engine: MpvEngine)
                 fontsDir(),
             )
         } catch (t: Throwable) {
-            Log.w(TAG, "setSubtitleSource failed: $t")
+            MakuLog.warn("subtitle", "setSubtitleSource failed: $t")
             false
         }
         engine.setSubtitleVisibility(!ok)

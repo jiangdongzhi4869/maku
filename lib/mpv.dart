@@ -68,6 +68,32 @@ class VideoInfo {
         width: (m['width'] as num?)?.toInt() ?? 0,
         height: (m['height'] as num?)?.toInt() ?? 0,
         rotate: (m['rotate'] as num?)?.toInt() ?? 0,
+  );
+}
+
+/// One entry of the in-app built-in module log (warning or error).
+class AppLogEntry {
+  const AppLogEntry({
+    required this.timeMs,
+    required this.level,
+    required this.module,
+    required this.message,
+  });
+
+  final int timeMs;
+
+  /// 'W' (warning) or 'E' (error).
+  final String level;
+  final String module;
+  final String message;
+
+  bool get isError => level == 'E';
+
+  factory AppLogEntry.fromMap(Map<Object?, Object?> m) => AppLogEntry(
+        timeMs: (m['t'] as num?)?.toInt() ?? 0,
+        level: (m['l'] as String?) ?? 'W',
+        module: (m['m'] as String?) ?? '',
+        message: (m['s'] as String?) ?? '',
       );
 }
 
@@ -603,6 +629,18 @@ class MakuMpv {
         .map(Track.fromMap)
         .toList(growable: false);
   }
+
+  /// Warning / error entries from the built-in modules, newest first.
+  Future<List<AppLogEntry>> getLogs() async {
+    final raw = await channel.invokeMethod<List<Object?>>('getLogs');
+    return (raw ?? const <Object?>[])
+        .whereType<Map<Object?, Object?>>()
+        .map(AppLogEntry.fromMap)
+        .toList(growable: false);
+  }
+
+  /// Deletes every stored log entry (warnings and errors).
+  Future<void> clearLogs() => channel.invokeMethod<void>('clearLogs');
 }
 
 /// Whether IPv4 address bytes [b] point at a local network: RFC1918, CGNAT

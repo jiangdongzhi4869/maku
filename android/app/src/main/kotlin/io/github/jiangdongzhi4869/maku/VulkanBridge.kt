@@ -2,7 +2,6 @@ package io.github.jiangdongzhi4869.maku
 
 import android.hardware.HardwareBuffer
 import android.media.Image
-import android.util.Log
 import android.view.Surface
 
 /**
@@ -104,6 +103,7 @@ class VulkanBridge private constructor() {
     private external fun nativeSetMediaTime(handle: Long, seconds: Double)
     private external fun nativeGetStats(handle: Long, out: FloatArray): Boolean
     private external fun nativeDestroy(handle: Long)
+    private external fun nativeDrainLogs(): Array<String>
 
     companion object {
         private const val TAG = "MakuVulkan"
@@ -122,9 +122,25 @@ class VulkanBridge private constructor() {
                 val bridge = VulkanBridge()
                 if (bridge.openInternal(surface, width, height)) bridge else null
             } catch (t: Throwable) {
-                Log.e(TAG, "Vulkan renderer unavailable: $t")
+                MakuLog.error("vulkan", "Vulkan renderer unavailable: $t")
                 null
             }
         }
+
+        /**
+         * Pulls the warning/error lines buffered by the native renderer and
+         * subtitle layer ("ts<TAB>level<TAB>tag<TAB>message"). Returns an empty
+         * list until the native library has been loaded by a playback session.
+         */
+        fun drainNativeLogs(): List<String> {
+            if (!loaded) return emptyList()
+            return try {
+                lazyDrainer.nativeDrainLogs().toList()
+            } catch (t: Throwable) {
+                emptyList()
+            }
+        }
+
+        private val lazyDrainer: VulkanBridge by lazy { VulkanBridge() }
     }
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'log_page.dart';
 import 'mpv.dart';
 import 'screenshots_page.dart';
 import 'store.dart';
@@ -512,6 +513,13 @@ class SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver 
                   title: '隐私与权限',
                   subtitle: '权限用途、本地数据存储与网络访问说明',
                   onTap: _openPrivacy),
+              _row(context,
+                  icon: Icons.article_outlined,
+                  title: '错误日志',
+                  subtitle: '内置模块的警告与错误，可复制用于反馈',
+                  onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => const LogsPage()),
+                      )),
               _row(context,
                   icon: Icons.info_outline,
                   title: '关于 Maku',

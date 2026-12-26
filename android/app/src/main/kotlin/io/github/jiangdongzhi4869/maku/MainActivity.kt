@@ -118,6 +118,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
+        MakuLog.init(applicationContext)
         val engine = MpvEngine(applicationContext)
         mpvEngine = engine
         val session = PlayerSession(applicationContext, engine)
@@ -221,7 +222,21 @@ class MainActivity : FlutterActivity() {
                         null
                     }
                 }
-                "getStats" -> runOnWorker(result, "stats_failed") { session.getStats() }
+                "getStats" -> runOnWorker(result, "stats_failed") {
+                    // Piggyback on the 500 ms stats poll to pull the native
+                    // renderer / subtitle log ring into the in-app log store.
+                    MakuLog.drainNativeLogs()
+                    session.getStats()
+                }
+                "getLogs" -> {
+                    MakuLog.drainNativeLogs()
+                    result.success(MakuLog.snapshot())
+                }
+                "clearLogs" -> {
+                    VulkanBridge.drainNativeLogs() // discard buffered native lines
+                    MakuLog.clear()
+                    result.success(null)
+                }
                 "smbList" -> {
                     val url = call.argument<String>("url") ?: ""
                     val username = call.argument<String>("username") ?: ""
@@ -1204,7 +1219,7 @@ class MainActivity : FlutterActivity() {
                 try {
                     session?.resetSession()
                 } catch (t: Throwable) {
-                    android.util.Log.w("maku", "resetSession: $t")
+                    MakuLog.warn("session", "resetSession: $t")
                 }
                 if (prevSurface != null || prevEntry != null) {
                     mainHandler.post { releaseTextureObjects(prevSurface, prevEntry) }
@@ -1213,7 +1228,7 @@ class MainActivity : FlutterActivity() {
                     try {
                         session.onSurfaceChanged(surface, w, h)
                     } catch (t: Throwable) {
-                        android.util.Log.e("maku", "onSurfaceChanged failed: $t")
+                        MakuLog.error("session", "onSurfaceChanged failed: $t")
                     }
                 }
                 mainHandler.post { result.success(entry.id()) }
@@ -1242,7 +1257,7 @@ class MainActivity : FlutterActivity() {
                     session?.onSurfaceChanged(surface, w, h)
                     android.util.Log.i("maku", "resizeVideoTexture ${w}x$h applied")
                 } catch (t: Throwable) {
-                    android.util.Log.e("maku", "resizeVideoTexture apply failed: $t")
+                    MakuLog.error("session", "resizeVideoTexture apply failed: $t")
                 }
             }
             android.util.Log.i("maku", "resizeVideoTexture ${w}x$h")
@@ -1266,17 +1281,17 @@ class MainActivity : FlutterActivity() {
             try {
                 engine?.setPause(true)
             } catch (t: Throwable) {
-                android.util.Log.w("maku", "mpv pause before teardown: $t")
+                MakuLog.warn("session", "mpv pause before teardown: $t")
             }
             try {
                 session?.teardown()
             } catch (t: Throwable) {
-                android.util.Log.w("maku", "session teardown: $t")
+                MakuLog.warn("session", "session teardown: $t")
             }
             try {
                 engine?.release()
             } catch (t: Throwable) {
-                android.util.Log.w("maku", "mpv release: $t")
+                MakuLog.warn("session", "mpv release: $t")
             }
             mainHandler.post { releaseTextureObjects(surface, entry) }
         }

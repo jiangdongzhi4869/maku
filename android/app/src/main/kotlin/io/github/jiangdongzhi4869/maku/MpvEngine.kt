@@ -58,8 +58,6 @@ class MpvEngine(private val context: Context) {
             .build()
     }
     private var noisyReceiverRegistered = false
-    private val credentialsInUrl =
-        Regex("([A-Za-z][A-Za-z0-9+.-]*://)[^/@\\s]+@")
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, intent: Intent?) {
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && !paused) {
@@ -103,10 +101,10 @@ class MpvEngine(private val context: Context) {
                     lib.setOptionString("tls-ca-file", ca.absolutePath)
                 } else {
                     // Fail closed: never disable certificate verification silently.
-                    Log.w("maku-mpv", "CA bundle unavailable; keeping TLS verification enabled")
+                    MakuLog.warn("engine", "CA bundle unavailable; keeping TLS verification enabled")
                 }
             } catch (e: Exception) {
-                Log.w("maku-mpv", "CA bundle setup failed; keeping TLS verification enabled: $e")
+                MakuLog.warn("engine", "CA bundle setup failed; keeping TLS verification enabled: $e")
             }
             // Bundled MiSans fonts (MiSans Font Intellectual Property License Agreement, Xiaomi).
             runCatching {
@@ -117,7 +115,17 @@ class MpvEngine(private val context: Context) {
             lib.requestLogMessages("warn")
             lib.addLogObserver(object : MPVLib.LogObserver {
                 override fun logMessage(prefix: String, level: Int, text: String) {
-                    Log.i("maku-mpv", "$prefix: ${redactCredentials(text)}")
+                    Log.i("maku-mpv", "$prefix: ${redactLogCredentials(text)}")
+                    // MPVLib level constants: fatal=10, error=20, warn=30,
+                    // info=40 (info and below are not requested). Only
+                    // warnings / errors reach MakuLog.
+                    if (level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_WARN) {
+                        MakuLog.record(
+                            if (level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR) 'E' else 'W',
+                            "mpv",
+                            "$prefix: $text",
+                        )
+                    }
                 }
             })
             lib.addObserver(object : MPVLib.EventObserver {
@@ -172,10 +180,6 @@ class MpvEngine(private val context: Context) {
             throw t
         }
     }
-
-    /** Hides credentials embedded in URLs (ftp://user:pass@host) from mpv logs. */
-    private fun redactCredentials(text: String): String =
-        credentialsInUrl.replace(text) { m -> m.groupValues[1] + "***@" }
 
     /**
      * Builds a single PEM CA bundle from Android's system trust store
@@ -523,7 +527,7 @@ class MpvEngine(private val context: Context) {
             )
             noisyReceiverRegistered = true
         } catch (e: Exception) {
-            Log.w("maku-mpv", "register becoming-noisy failed: $e")
+            MakuLog.warn("engine", "register becoming-noisy failed: $e")
         }
     }
 
@@ -535,7 +539,7 @@ class MpvEngine(private val context: Context) {
             hasAudioFocus = am.requestAudioFocus(audioFocusRequest) ==
                 AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         } catch (e: Exception) {
-            Log.w("maku-mpv", "requestAudioFocus failed: $e")
+            MakuLog.warn("engine", "requestAudioFocus failed: $e")
         }
     }
 

@@ -52,11 +52,12 @@
 #include "subtitle_shaders_spv.h"
 #include "subtitle_layer.h"
 #include "zerofg/zerofg.h"
+#include "native_log.h"
 
 #define LOG_TAG "MakuRenderer"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
-#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+#define LOGW(...) maku_log::write(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
+#define LOGE(...) maku_log::write(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 namespace {
 
@@ -2507,4 +2508,23 @@ extern "C" JNIEXPORT void JNICALL
 Java_io_github_jiangdongzhi4869_maku_VulkanBridge_nativeDestroy(JNIEnv*, jobject, jlong handle) {
   if (handle == 0) return;
   delete reinterpret_cast<VulkanRenderer*>(handle);
+}
+
+// Drains the warn/error ring buffer filled by LOGW/LOGE (renderer) and
+// SLOGW/SLOGE (subtitle layer) into MakuLog on the Kotlin side.
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_io_github_jiangdongzhi4869_maku_VulkanBridge_nativeDrainLogs(JNIEnv* env, jobject) {
+  std::vector<std::string> lines = maku_log::drain();
+  jclass stringClass = env->FindClass("java/lang/String");
+  if (stringClass == nullptr) return nullptr;
+  jobjectArray out =
+      env->NewObjectArray(static_cast<jsize>(lines.size()), stringClass, nullptr);
+  if (out == nullptr) return nullptr;
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    jstring s = env->NewStringUTF(lines[i].c_str());
+    if (s == nullptr) break;
+    env->SetObjectArrayElement(out, static_cast<jsize>(i), s);
+    env->DeleteLocalRef(s);
+  }
+  return out;
 }

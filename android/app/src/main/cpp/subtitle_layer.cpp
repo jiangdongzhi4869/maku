@@ -14,10 +14,12 @@
 #include <string>
 #include <vector>
 
+#include "native_log.h"
+
 #define SUB_TAG "MakuSubtitle"
 #define SLOGI(...) __android_log_print(ANDROID_LOG_INFO, SUB_TAG, __VA_ARGS__)
-#define SLOGW(...) __android_log_print(ANDROID_LOG_WARN, SUB_TAG, __VA_ARGS__)
-#define SLOGE(...) __android_log_print(ANDROID_LOG_ERROR, SUB_TAG, __VA_ARGS__)
+#define SLOGW(...) maku_log::write(ANDROID_LOG_WARN, SUB_TAG, __VA_ARGS__)
+#define SLOGE(...) maku_log::write(ANDROID_LOG_ERROR, SUB_TAG, __VA_ARGS__)
 
 namespace {
 

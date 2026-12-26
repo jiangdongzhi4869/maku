@@ -168,7 +168,7 @@ release 构建目前使用 Android debug 签名（`android/app/build.gradle.kts`
 - [x] 音频解析选择（音轨选择与音频解码方式：自动 / FFmpeg 软解 / SPDIF 直通）
 - [x] 引入超分辨率（内置 Anime4K v4.0.1 GLSL 着色器链，与 2× 插帧互斥）
 - 已取消：~~引入小黄鸭插帧（LSFG）支持外置 `Lossless.dll`~~
-- 已取消：~~报错日志软件内自显示~~
+- [x] 报错日志软件内自显示（设置 → 关于 → 错误日志：内置模块 mpv / Vulkan 渲染器 / 字幕层 / 播放会话的警告与错误；警告 14 天过期、错误长期保留，内存 + `filesDir/logs/maku.log`，总数上限 2000 条）
 - 已取消：~~支持自选主题颜色~~
 - [ ] 更多功能筹划中……
 
