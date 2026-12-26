@@ -162,7 +162,7 @@ class _LogsPageState extends State<LogsPage> {
                 ),
               ),
               const SizedBox(width: 8),
-              Flexible(
+              Expanded(
                 child: Text(
                   _moduleLabel(e.module),
                   maxLines: 1,
@@ -174,7 +174,6 @@ class _LogsPageState extends State<LogsPage> {
                   ),
                 ),
               ),
-              const Spacer(),
               SizedBox(
                 width: 30,
                 height: 30,
